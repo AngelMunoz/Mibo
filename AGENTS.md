@@ -52,6 +52,16 @@ The core abstractions of the library MUST NOT incur performance penalties for us
 - Public API should be well documented with XML comments.
 - Public API should follow elmish-friendly patterns where applicable.
 
+## Building and Running
+
+On Windows ARM64, run projects in x64 compatibility mode by passing `-r win-x64 --self-contained`:
+
+```bash
+dotnet run --project <project> -r win-x64 --self-contained
+```
+
+Use `-r win-x64 --self-contained` for `dotnet run` on Windows ARM64. `-r x64` is not a valid RID, and `-r win-x64` alone fails when no x64 .NET runtime is installed.
+
 ## Changelog Management
 
 We follow https://github.com/ionide/KeepAChangelog guidelines
