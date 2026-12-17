@@ -1,0 +1,96 @@
+{
+  "skills": {
+    "fsharp-binary-compatibility": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "c911daad77cf29358b6cccced69add3fe1f3fe8cc6f95f905326ec665700d618",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-binary-compatibility/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-combinators-and-denesting": {
+      "commit": "f8970e96e1f98578e4ae60bd19ab6b942e085a64",
+      "computedHash": "fa685f063f5a97707d70b64e81d5e7fdcea62b9bb1bd4bd8a5f732254ce886b6",
+      "skillPath": "skills/fsharp-combinators-and-denesting/SKILL.md",
+      "source": "AngelMunoz/opinionated-fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-failure-paths": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "043995dc4c330d444440b322756fb03bc845a367b9609f2ac3e2173f9b8ecca4",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-failure-paths/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-function-parameters": {
+      "commit": "f8970e96e1f98578e4ae60bd19ab6b942e085a64",
+      "computedHash": "ce470fd22e4dfdabea7762e62f63ac1db15775b8374dc9f09d14b41e6fc90c7f",
+      "skillPath": "skills/fsharp-function-parameters/SKILL.md",
+      "source": "AngelMunoz/opinionated-fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-idiom-review": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "479be779980d73577342e2a7bf81635104510979a1efde31c88e587a3ca8a1d2",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-idiom-review/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-library-api-design": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "8fd8c52cae2d94577b47e17f2ed7d3f71beea36c1736d9c00d3d9198fde937a2",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-library-api-design/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-module-shape": {
+      "commit": "f8970e96e1f98578e4ae60bd19ab6b942e085a64",
+      "computedHash": "1ced368be7730aa40f305b1028e2ca035df6b1207e610731dbe64e40db0b301c",
+      "skillPath": "skills/fsharp-module-shape/SKILL.md",
+      "source": "AngelMunoz/opinionated-fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-native-aot": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "3ebb6b1b153e7c7417c952e503132748c585623bf073e1c9433615f9afd81b0c",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-native-aot/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-nullness-interop": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "103a9a3a02d1da9a1b4644c50342e75791a51add029a4312059258f8aace6488",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-nullness-interop/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-performance-types": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "8baeb1348fe786652b7f4b65d8abcdbfab64849dd2e39a96aec38da7c9fcd900",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-performance-types/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "fsharp-signature-files": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "9ca7bb8df336f8275cb2fd1db19b4695f45807630362799b7b90ab95c324c2da",
+      "skillPath": "plugins/fsharp-skills/skills/fsharp-signature-files/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "optimize-fsharp-typecheck-graph": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "f78d358fe1c8b1eebc8b3438468f913611281fb6373c27199ee16ecfc1ab13e4",
+      "skillPath": "plugins/fsharp-skills/skills/optimize-fsharp-typecheck-graph/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    },
+    "parse-dont-validate": {
+      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
+      "computedHash": "35647fb10af7ef46dcd9224f3ec394c135e41882868dd6e92f2d6719881d25de",
+      "skillPath": "plugins/fsharp-skills/skills/parse-dont-validate/SKILL.md",
+      "source": "TheAngryByrd/fsharp-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
