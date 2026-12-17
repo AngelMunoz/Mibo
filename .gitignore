@@ -489,3 +489,4 @@ tmp
 
 # Local agent workspace state (shared skills live in .agents/skills)
 .zcode/
+.alta/

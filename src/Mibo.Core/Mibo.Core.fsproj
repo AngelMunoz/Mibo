@@ -18,6 +18,8 @@
     <InternalsVisibleTo Include="Mibo.Raylib.Adaptive" />
     <InternalsVisibleTo Include="Mibo.MonoGame.Mvu" />
     <InternalsVisibleTo Include="Mibo.MonoGame.Adaptive" />
+    <InternalsVisibleTo Include="Mibo.Raylib.VisualTests" />
+    <InternalsVisibleTo Include="Mibo.MonoGame.VisualTests" />
   </ItemGroup>
 
   <ItemGroup>

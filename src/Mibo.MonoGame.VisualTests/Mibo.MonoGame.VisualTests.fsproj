@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\SharedVisualTests\VisualTypes.fs" />
+    <Compile Include="..\SharedVisualTests\PngCodec.fs" />
+    <Compile Include="..\SharedVisualTests\VisualAssertions.fs" />
+    <Compile Include="..\SharedVisualTests\MainThreadGpuDispatcher.fs" />
+    <Compile Include="MonoGameHarness.fs" />
+    <Compile Include="VisualSmokeTests.fs" />
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Expecto" Version="10.*" />
+    <!-- DesktopGL (SDL/OpenGL) framework package, mirroring the samples'
+         MonoGL clients. Mibo.MonoGame itself compiles against
+         MonoGame.Framework.Native (PrivateAssets=all); both packages ship
+         the same MonoGame.Framework assembly identity, so types unify. -->
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mibo.MonoGame\Mibo.MonoGame.fsproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,12 +1,5 @@
 {
   "skills": {
-    "fsharp-binary-compatibility": {
-      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
-      "computedHash": "c911daad77cf29358b6cccced69add3fe1f3fe8cc6f95f905326ec665700d618",
-      "skillPath": "plugins/fsharp-skills/skills/fsharp-binary-compatibility/SKILL.md",
-      "source": "TheAngryByrd/fsharp-skills",
-      "sourceType": "github"
-    },
     "fsharp-combinators-and-denesting": {
       "commit": "f8970e96e1f98578e4ae60bd19ab6b942e085a64",
       "computedHash": "fa685f063f5a97707d70b64e81d5e7fdcea62b9bb1bd4bd8a5f732254ce886b6",
@@ -32,13 +25,6 @@
       "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
       "computedHash": "479be779980d73577342e2a7bf81635104510979a1efde31c88e587a3ca8a1d2",
       "skillPath": "plugins/fsharp-skills/skills/fsharp-idiom-review/SKILL.md",
-      "source": "TheAngryByrd/fsharp-skills",
-      "sourceType": "github"
-    },
-    "fsharp-library-api-design": {
-      "commit": "98ac4952196cf977184df8f34cc869cf102a1753",
-      "computedHash": "8fd8c52cae2d94577b47e17f2ed7d3f71beea36c1736d9c00d3d9198fde937a2",
-      "skillPath": "plugins/fsharp-skills/skills/fsharp-library-api-design/SKILL.md",
       "source": "TheAngryByrd/fsharp-skills",
       "sourceType": "github"
     },
