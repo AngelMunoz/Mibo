@@ -1,0 +1,340 @@
+namespace Mibo.Elmish
+
+open System
+open Microsoft.Xna.Framework
+
+/// <summary>
+/// A 2D camera definition for the MonoGame backend.
+/// Produces a transform matrix for <c>SpriteBatch.Begin</c>.
+/// </summary>
+/// <remarks>
+/// Mirrors the raylib <c>Camera2D</c> concept: position, zoom, rotation, and origin.
+/// Use <see cref="M:Mibo.Elmish.Camera2D.create"/> to construct one and
+/// <see cref="M:Mibo.Elmish.Camera2D.toMatrix"/> to get the <c>SpriteBatch</c> transform.
+/// </remarks>
+[<NoComparison>]
+[<Struct>]
+type Camera2D = {
+  /// <summary>World position the camera is centered on.</summary>
+  Position: Vector2
+
+  /// <summary>Zoom factor (1.0 = no zoom, &gt;1 = zoom in, &lt;1 = zoom out).</summary>
+  Zoom: float32
+
+  /// <summary>Rotation in radians around the origin.</summary>
+  Rotation: float32
+
+  /// <summary>
+  /// The point on screen where the camera is anchored (typically viewport center).
+  /// </summary>
+  Origin: Vector2
+}
+
+/// <summary>
+/// Camera rendering configuration for 2D multi-camera support.
+/// MonoGame analogue of the raylib-side <c>Camera2DConfig</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Unlike the raylib version, <c>Viewport</c> is expressed in **pixels**
+/// as a <see cref="T:Microsoft.Xna.Framework.Rectangle"/>, since MonoGame's
+/// <c>GraphicsDevice.Viewport</c> and scissor rectangles are pixel-based.
+/// <c>ValueNone</c> means fullscreen (no custom viewport).
+/// </para>
+/// <para>
+/// <c>ClearColor</c> doubles as the clear signal:
+/// <c>ValueNone</c> = don't clear (overlay on existing content),
+/// <c>ValueSome color</c> = clear with this color before rendering.
+/// </para>
+/// </remarks>
+[<NoComparison>]
+[<Struct>]
+type Camera2DConfig = {
+  /// <summary>The MonoGame 2D camera for rendering.</summary>
+  Camera: Camera2D
+  /// <summary>Viewport in pixel coordinates. ValueNone = fullscreen.</summary>
+  Viewport: Rectangle voption
+  /// <summary>Clear color before rendering. ValueNone = don't clear.</summary>
+  ClearColor: Color voption
+}
+
+/// <summary>
+/// Helper functions for 2D Cameras (Orthographic projection).
+/// </summary>
+/// <remarks>
+/// Use these for top-down, side-scrolling, or any 2D game rendering.
+/// The camera struct's fields are immutable, so the movement helpers
+/// (<c>smoothFollow</c> / <c>clampTarget</c>) return a new camera rather than
+/// mutating in place.
+/// </remarks>
+module Camera2D =
+  /// <summary>
+  /// Creates a <see cref="T:Mibo.Elmish.Camera2D"/> centered on the given position.
+  /// </summary>
+  /// <param name="position">World position the camera follows.</param>
+  /// <param name="zoom">Zoom factor (1.0 = default).</param>
+  /// <param name="viewportSize">Size of the viewport in pixels (used to compute origin).</param>
+  val inline create:
+    position: Vector2 -> zoom: float32 -> viewportSize: Vector2 -> Camera2D
+
+  /// <summary>
+  /// Computes the <c>SpriteBatch</c> transform matrix for this camera.
+  /// </summary>
+  /// <remarks>
+  /// The matrix applies: translate by -position, rotate, scale by zoom,
+  /// then translate by origin. Pass this to <c>SpriteBatch.Begin(transformMatrix=...)</c>.
+  /// </remarks>
+  val inline toMatrix: c: Camera2D -> Matrix
+
+  /// <summary>Calculates the visible world bounds for a MonoGame <see cref="T:Mibo.Elmish.Camera2D"/>.</summary>
+  /// <remarks>The result is a pixel <c>Rectangle</c> (MonoGame's <c>Rectangle</c> is int-based).</remarks>
+  val inline viewportBounds:
+    camera: Camera2D -> width: float32 -> height: float32 -> Rectangle
+
+  /// <summary>Converts a screen position (pixels) to world position.</summary>
+  val inline screenToWorld: camera: Camera2D -> screenPos: Vector2 -> Vector2
+  /// <summary>Converts a world position to screen position (pixels).</summary>
+  val inline worldToScreen: camera: Camera2D -> worldPos: Vector2 -> Vector2
+
+  /// <summary>
+  /// Smoothly interpolate the camera position toward a world position, returning a new camera.
+  /// </summary>
+  val inline smoothFollow:
+    camera: Camera2D -> target: Vector2 -> speed: float32 -> Camera2D
+
+  /// <summary>
+  /// Clamp the camera position to a world bounds rectangle, returning a new camera.
+  /// </summary>
+  val inline clampTarget:
+    camera: Camera2D ->
+    minX: float32 ->
+    minY: float32 ->
+    maxX: float32 ->
+    maxY: float32 ->
+      Camera2D
+
+  /// <summary>
+  /// Create a rendering config from a 2D camera.
+  /// Defaults: fullscreen, no clear.
+  /// </summary>
+  val inline render: camera: Camera2D -> Camera2DConfig
+
+  /// <summary>Set viewport in pixel coordinates.</summary>
+  val inline withViewport:
+    viewport: Rectangle -> config: Camera2DConfig -> Camera2DConfig
+
+  /// <summary>Clear with this color before rendering.</summary>
+  val inline withClear: color: Color -> config: Camera2DConfig -> Camera2DConfig
+
+  /// <summary>Split-screen left half. Clears with given color.</summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenLeft:
+    camera: Camera2D -> clearColor: Color -> bounds: Rectangle -> Camera2DConfig
+
+  /// <summary>Split-screen right half. Clears with given color.</summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenRight:
+    camera: Camera2D -> clearColor: Color -> bounds: Rectangle -> Camera2DConfig
+
+  /// <summary>Split-screen top half. Clears with given color.</summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenTop:
+    camera: Camera2D -> clearColor: Color -> bounds: Rectangle -> Camera2DConfig
+
+  /// <summary>Split-screen bottom half. Clears with given color.</summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenBottom:
+    camera: Camera2D -> clearColor: Color -> bounds: Rectangle -> Camera2DConfig
+
+/// <summary>Camera projection mode.</summary>
+[<RequireQualifiedAccess>]
+type CameraProjection =
+  | Perspective
+  | Orthographic
+
+/// <summary>
+/// 3D camera definition for the MonoGame backend.
+/// </summary>
+/// <remarks>
+/// Position, target, and up define the view transform.
+/// FovY, near/far planes, and projection mode define the projection transform.
+/// Use <see cref="M:Mibo.Elmish.Camera3D"/> builders to construct one.
+/// </remarks>
+[<NoComparison>]
+[<Struct>]
+type Camera3D = {
+  /// <summary>Camera position in world space.</summary>
+  Position: Vector3
+  /// <summary>Point the camera is looking at.</summary>
+  Target: Vector3
+  /// <summary>Up vector (typically <c>Vector3.Up</c>).</summary>
+  Up: Vector3
+  /// <summary>Vertical field of view in radians (for perspective) or height in world units (for orthographic).</summary>
+  FovY: float32
+  /// <summary>Near clipping plane distance.</summary>
+  NearPlane: float32
+  /// <summary>Far clipping plane distance.</summary>
+  FarPlane: float32
+  /// <summary>Projection mode.</summary>
+  Projection: CameraProjection
+}
+
+/// <summary>
+/// Represents a 3D ray with an origin position and normalized direction.
+/// </summary>
+[<NoComparison>]
+[<Struct>]
+type Ray = {
+  /// <summary>Origin of the ray in world space.</summary>
+  Position: Vector3
+  /// <summary>Normalized direction vector.</summary>
+  Direction: Vector3
+}
+
+/// <summary>
+/// Camera rendering configuration for 3D pipelines.
+/// MonoGame analogue of the raylib-side <c>Camera3DConfig</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>Viewport</c> is expressed in **pixels** as a <see cref="T:Microsoft.Xna.Framework.Rectangle"/>,
+/// since MonoGame's <c>GraphicsDevice.Viewport</c> is pixel-based.
+/// <c>ValueNone</c> means fullscreen (no custom viewport).
+/// </para>
+/// <para>
+/// <c>ClearColor</c> doubles as the clear signal:
+/// <c>ValueNone</c> = don't clear (overlay on existing content),
+/// <c>ValueSome color</c> = clear with this color before rendering.
+/// </para>
+/// </remarks>
+[<NoComparison>]
+[<Struct>]
+type Camera3DConfig = {
+  /// <summary>The MonoGame 3D camera for rendering.</summary>
+  Camera: Camera3D
+  /// <summary>Viewport in pixel coordinates. ValueNone = fullscreen.</summary>
+  Viewport: Rectangle voption
+  /// <summary>Clear color before rendering. ValueNone = don't clear.</summary>
+  ClearColor: Color voption
+}
+
+/// <summary>
+/// Helper functions for 3D Cameras (Perspective / Orthographic projection).
+/// </summary>
+/// <remarks>
+/// Use these for first-person, third-person, or any 3D game rendering.
+/// </remarks>
+module Camera3D =
+  /// <summary>
+  /// Creates a perspective camera that looks at a target from a position.
+  /// </summary>
+  /// <remarks>
+  /// Defaults: up = <c>Vector3.Up</c>, near = <c>0.1f</c>, far = <c>1000f</c>.
+  /// Override with <see cref="M:Mibo.Elmish.Camera3D.withUp"/> /
+  /// <see cref="M:Mibo.Elmish.Camera3D.withNearFar"/>.
+  /// The aspect ratio is computed from the active viewport at render time.
+  /// </remarks>
+  /// <param name="position">Camera position in world space.</param>
+  /// <param name="target">Point the camera is looking at.</param>
+  /// <param name="fovY">Vertical field of view in radians (e.g., <c>MathF.PI / 4.0f</c>).</param>
+  /// <example>
+  /// <code>
+  /// let camera = Camera3D.create (Vector3(0.f, 10.f, 20.f)) Vector3.Zero (MathF.PI / 4.f)
+  /// </code>
+  /// </example>
+  val inline create:
+    position: Vector3 -> target: Vector3 -> fovY: float32 -> Camera3D
+
+  /// <summary>
+  /// Creates an orbiting perspective camera using spherical coordinates.
+  /// </summary>
+  /// <remarks>
+  /// Useful for third-person cameras, inspection views, or editor cameras.
+  /// Defaults: up = <c>Vector3.Up</c>, near = <c>0.1f</c>, far = <c>1000f</c>.
+  /// </remarks>
+  /// <param name="target">Point the camera orbits around.</param>
+  /// <param name="yaw">Horizontal rotation angle in radians.</param>
+  /// <param name="pitch">Vertical rotation angle in radians.</param>
+  /// <param name="radius">Distance from target.</param>
+  /// <param name="fovY">Vertical field of view in radians.</param>
+  val inline orbit:
+    target: Vector3 ->
+    yaw: float32 ->
+    pitch: float32 ->
+    radius: float32 ->
+    fovY: float32 ->
+      Camera3D
+
+  /// <summary>Set the up vector (default is <c>Vector3.Up</c>).</summary>
+  val inline withUp: up: Vector3 -> camera: Camera3D -> Camera3D
+
+  /// <summary>Set the near and far clipping planes (defaults are <c>0.1f</c> / <c>1000f</c>).</summary>
+  val inline withNearFar:
+    nearPlane: float32 -> farPlane: float32 -> camera: Camera3D -> Camera3D
+
+  /// <summary>
+  /// Switch the camera to orthographic projection.
+  /// </summary>
+  /// <remarks>
+  /// <c>FovY</c> is reinterpreted as the view height in world units.
+  /// </remarks>
+  val inline asOrthographic: camera: Camera3D -> Camera3D
+
+  /// <summary>
+  /// Creates a ray from screen coordinates for mouse/touch picking.
+  /// </summary>
+  /// <remarks>
+  /// The ray originates at the camera's near plane at the screen position
+  /// and points into the scene.
+  /// </remarks>
+  /// <param name="camera">The camera to compute the ray for.</param>
+  /// <param name="screenPos">The screen position in pixels.</param>
+  /// <param name="viewportWidth">Viewport width in pixels.</param>
+  /// <param name="viewportHeight">Viewport height in pixels.</param>
+  val screenPointToRay:
+    camera: Camera3D ->
+    screenPos: Vector2 ->
+    viewportWidth: float32 ->
+    viewportHeight: float32 ->
+      Ray
+
+  /// <summary>
+  /// Create a rendering config from a MonoGame 3D camera.
+  /// Defaults: fullscreen, no clear.
+  /// </summary>
+  val inline render: camera: Camera3D -> Camera3DConfig
+
+  /// <summary>Set viewport in pixel coordinates.</summary>
+  val inline withViewport:
+    viewport: Rectangle -> config: Camera3DConfig -> Camera3DConfig
+
+  /// <summary>Clear with this color before rendering.</summary>
+  val inline withClear: color: Color -> config: Camera3DConfig -> Camera3DConfig
+
+  /// <summary>
+  /// Split-screen left half. Clears with given color.
+  /// </summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenLeft:
+    camera: Camera3D -> clearColor: Color -> bounds: Rectangle -> Camera3DConfig
+
+  /// <summary>
+  /// Split-screen right half. Clears with given color.
+  /// </summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenRight:
+    camera: Camera3D -> clearColor: Color -> bounds: Rectangle -> Camera3DConfig
+
+  /// <summary>
+  /// Split-screen top half. Clears with given color.
+  /// </summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenTop:
+    camera: Camera3D -> clearColor: Color -> bounds: Rectangle -> Camera3DConfig
+
+  /// <summary>
+  /// Split-screen bottom half. Clears with given color.
+  /// </summary>
+  /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
+  val inline splitScreenBottom:
+    camera: Camera3D -> clearColor: Color -> bounds: Rectangle -> Camera3DConfig

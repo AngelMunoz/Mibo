@@ -6,15 +6,25 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Elmish.Time.fsi" />
     <Compile Include="Elmish.Time.fs" />
+    <Compile Include="Elmish.Commands.fsi" />
     <Compile Include="Elmish.Commands.fs" />
+    <Compile Include="Elmish.Audio.fsi" />
     <Compile Include="Elmish.Audio.fs" />
+    <Compile Include="Elmish.System.fsi" />
     <Compile Include="Elmish.System.fs" />
+    <Compile Include="Elmish.Subscriptions.fsi" />
     <Compile Include="Elmish.Subscriptions.fs" />
+    <Compile Include="Elmish.ProgramTypes.fsi" />
     <Compile Include="Elmish.ProgramTypes.fs" />
+    <Compile Include="InputSubscriptions.fsi" />
     <Compile Include="InputSubscriptions.fs" />
+    <Compile Include="Elmish.Program.fsi" />
     <Compile Include="Elmish.Program.fs" />
+    <Compile Include="Elmish.Loop.fsi" />
     <Compile Include="Elmish.Loop.fs" />
+    <Compile Include="Elmish.Headless.fsi" />
     <Compile Include="Elmish.Headless.fs" />
   </ItemGroup>
 

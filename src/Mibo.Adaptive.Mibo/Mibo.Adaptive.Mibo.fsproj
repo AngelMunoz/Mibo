@@ -13,8 +13,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="AdaptiveProgram.fsi" />
     <Compile Include="AdaptiveProgram.fs" />
+    <Compile Include="Adaptive.Audio.fsi" />
     <Compile Include="Adaptive.Audio.fs" />
+    <Compile Include="Adaptive.Headless.fsi" />
     <Compile Include="Adaptive.Headless.fs" />
   </ItemGroup>
 
