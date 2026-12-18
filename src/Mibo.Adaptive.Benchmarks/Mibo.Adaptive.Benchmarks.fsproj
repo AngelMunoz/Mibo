@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
@@ -15,8 +15,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
-    <PackageReference Include="FSharp.Data.Adaptive" Version="1.2.26" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="FSharp.Data.Adaptive" />
   </ItemGroup>
 
 </Project>

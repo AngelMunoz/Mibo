@@ -54,6 +54,10 @@ The core abstractions of the library MUST NOT incur performance penalties for us
 
 ## Building and Running
 
+All library, test, benchmark, and visual-test projects target `net10.0`. The repository requires the .NET 11 SDK; `global.json` sets `11.0.101` as the minimum and rolls forward within .NET 11.
+
+Repository projects use Central Package Management. Put package versions in `Directory.Packages.props`, not on `PackageReference` items. The template content under `src/Templates/Templates` stays self-contained with inline versions. `FSharp.Core` is pinned to `10.0.100` and referenced by F# projects through `src/Directory.Build.props`.
+
 On Windows ARM64, run projects in x64 compatibility mode by passing `-r win-x64 --self-contained`:
 
 ```bash

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Mibo.Adaptive — Breaking:** the package now targets `net10.0` only; the `net8.0` target is removed. Consumers must move to `net10.0` and use `FSharp.Core` 10.0.100 or newer.
+- **Build — Breaking:** building from source requires .NET SDK `11.0.101` or a later 11.x release. Package versions are managed with Central Package Management.
+
 ## [1.0.1] - 2026-08-21
 
 ### Fixed

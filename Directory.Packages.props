@@ -1,0 +1,29 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="AssimpNetter" Version="6.0.4" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Expecto" Version="10.2.3" />
+    <PackageVersion Include="FsCheck" Version="3.2.0" />
+    <PackageVersion Include="FsCheck.Xunit" Version="3.2.0" />
+    <PackageVersion Include="FSharp.Core" Version="10.0.100" />
+    <PackageVersion Include="FSharp.Data.Adaptive" Version="1.2.26" />
+    <PackageVersion Include="FSharp.UMX" Version="1.1.0" />
+    <PackageVersion Include="IcedTasks" Version="0.11.9" />
+    <PackageVersion Include="Ionide.KeepAChangelog.Tasks" Version="0.3.3" />
+    <PackageVersion Include="KdlSharp" Version="1.1.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageVersion Include="MonoGame.Framework.DesktopGL" Version="3.8.6" />
+    <PackageVersion Include="MonoGame.Framework.Native" Version="3.8.6" />
+    <PackageVersion Include="Raylib-cs" Version="8.1.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="YoloDev.Expecto.TestSdk" Version="0.15.6" />
+  </ItemGroup>
+
+</Project>

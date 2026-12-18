@@ -5,6 +5,10 @@ AdaptiveSlop). For API/usage documentation see README.md and the docs/ folder.
 Mibo repo-wide rules (push policy, formatting, PRs) live in the repo root
 AGENTS.md — the imperatives below are the library-specific ones.
 
+## Build baseline
+
+Mibo.Adaptive targets `net10.0` only. The repository requires the .NET 11 SDK (`11.0.101` minimum with roll-forward within .NET 11), uses Central Package Management in `Directory.Packages.props`, and pins `FSharp.Core` to `10.0.100`.
+
 ## Commands
 
 ```bash

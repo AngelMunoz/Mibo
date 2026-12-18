@@ -41,7 +41,7 @@ let headlessTests =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 1 "Model count should be 1"
 
@@ -51,7 +51,7 @@ let headlessTests =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.DispatchMany [ Increment; Increment; Increment ]
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 3 "Model count should be 3"
 
@@ -61,7 +61,7 @@ let headlessTests =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.DispatchMany [ Increment; Increment ]
-      runner.StepN(2, TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.StepN(2, TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 2 "Model count should be 2"
 
@@ -78,7 +78,7 @@ let headlessTests =
         runner.Dispatch(Increment)
         dispatched <- dispatched + 1
 
-      let met = runner.StepUntil(stopAtFive, TimeSpan.FromMilliseconds(16))
+      let met = runner.StepUntil(stopAtFive, TimeSpan.FromMilliseconds(16.0))
       Expect.isTrue met "Should have met predicate"
       Expect.equal runner.Model.Count 10 "Model count should be 10"
 
@@ -87,8 +87,8 @@ let headlessTests =
       use runner =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
-      runner.Step(TimeSpan.FromMilliseconds(100)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(200)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(100.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(200.0)) |> ignore
 
       Expect.floatClose
         Accuracy.medium
@@ -109,7 +109,7 @@ let headlessTests =
           }
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(100)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(100.0)) |> ignore
 
       Expect.equal runner.Model.Count 0 "Set 0 was dispatched"
 
@@ -125,7 +125,7 @@ let headlessTests =
         )
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isTrue runner.ShouldQuit "Should quit"
       Expect.equal runner.Model.Count 1 "Model count should be 1"
@@ -138,7 +138,7 @@ let headlessTests =
           |> HeadlessProgram.withTick TickMsg
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isSome runner.Model.LastTickTotal "LastTickTotal should be Some"
   ]
@@ -166,14 +166,14 @@ let headlessAdversarial =
 
       dispatchDuringUpdate <- runner.Dispatch
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         runner.Model.Count
         1
         "Should process Increment, not Set 999 yet"
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         runner.Model.Count
@@ -197,7 +197,7 @@ let headlessAdversarial =
 
       dispatchDuringUpdate <- runner.Dispatch
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 0 "Increment +1 then Decrement -1 = 0"
 
@@ -216,7 +216,7 @@ let headlessAdversarial =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.DispatchMany [ Increment; Increment; Increment ]
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 3 "Should process all messages in batch"
       Expect.isTrue runner.ShouldQuit "Should be marked as quit"
@@ -247,7 +247,7 @@ let headlessAdversarial =
           |> HeadlessProgram.withTick TickMsg
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(-16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(-16.0)) |> ignore
 
       Expect.equal
         runner.GameTime.TotalTime.TotalSeconds
@@ -272,7 +272,7 @@ let headlessAdversarial =
           }
         )
 
-      runner.Step(TimeSpan.FromSeconds(10)) |> ignore
+      runner.Step(TimeSpan.FromSeconds(10.0)) |> ignore
 
       Expect.equal stepCount 3 "Should cap at MaxStepsPerFrame"
       Expect.equal runner.Model.Count 3 "Model should reflect capped steps"
@@ -284,7 +284,7 @@ let headlessAdversarial =
 
       let neverTrue _model = false
 
-      let met = runner.StepUntil(neverTrue, TimeSpan.FromMilliseconds(16), 5)
+      let met = runner.StepUntil(neverTrue, TimeSpan.FromMilliseconds(16.0), 5)
 
       Expect.isFalse met "Should return false when maxFrames reached"
 
@@ -297,7 +297,7 @@ let headlessAdversarial =
 
       let stopAtOne model = model.Count >= 1
 
-      let met = runner.StepUntil(stopAtOne, TimeSpan.FromMilliseconds(16), 1)
+      let met = runner.StepUntil(stopAtOne, TimeSpan.FromMilliseconds(16.0), 1)
 
       Expect.isTrue met "Should detect predicate on the last permitted frame"
       Expect.equal runner.Model.Count 1 "Model count should be 1"
@@ -312,7 +312,8 @@ let headlessAdversarial =
 
       let stopAtThree model = model.Count >= 3
 
-      let met = runner.StepUntil(stopAtThree, TimeSpan.FromMilliseconds(16), 10)
+      let met =
+        runner.StepUntil(stopAtThree, TimeSpan.FromMilliseconds(16.0), 10)
 
       Expect.isTrue met "Should have met predicate within 10 frames"
 
@@ -328,7 +329,7 @@ let headlessAdversarial =
 
       let alwaysTrue _model = true
 
-      let met = runner.StepUntil(alwaysTrue, TimeSpan.FromMilliseconds(16))
+      let met = runner.StepUntil(alwaysTrue, TimeSpan.FromMilliseconds(16.0))
 
       Expect.isTrue met "Should return true immediately"
 
@@ -350,7 +351,7 @@ let headlessAdversarial =
 
       let neverTrue _model = false
 
-      let met = runner.StepUntil(neverTrue, TimeSpan.FromMilliseconds(16))
+      let met = runner.StepUntil(neverTrue, TimeSpan.FromMilliseconds(16.0))
 
       Expect.isTrue met "Should return true when quit stops execution early"
       Expect.isTrue runner.ShouldQuit "Runner should be in quit state"
@@ -367,10 +368,10 @@ let headlessAdversarial =
         )
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       let countAfterQuit = runner.Model.Count
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         runner.Model.Count
@@ -390,11 +391,11 @@ let headlessAdversarial =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 1 "First step: process Increment"
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 2 "Second step: deferred Increment runs"
 
@@ -406,7 +407,7 @@ let headlessAdversarial =
           |> HeadlessProgram.withTick TickMsg
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 0 "No messages dispatched, count stays 0"
 
@@ -448,7 +449,7 @@ let headlessAdversarial =
         Increment
       ]
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isTrue
         disposed
@@ -464,7 +465,7 @@ let headlessStepReturn =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.DispatchMany [ Increment; Increment; Increment ]
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let currentModel = runner.Model
 
       Expect.equal
@@ -485,7 +486,7 @@ let headlessStepReturn =
           |> HeadlessProgram.withTick TickMsg
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let currentModel = runner.Model
 
       Expect.equal currentModel.Count 0 "No dispatches, count stays 0"
@@ -500,11 +501,11 @@ let headlessStepReturn =
       use runner =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
-      runner.Step(TimeSpan.FromMilliseconds 50)
+      runner.Step(TimeSpan.FromMilliseconds 50.0)
       let gt1 = runner.GameTime
-      runner.Step(TimeSpan.FromMilliseconds 75)
+      runner.Step(TimeSpan.FromMilliseconds 75.0)
       let gt2 = runner.GameTime
-      runner.Step(TimeSpan.FromMilliseconds 100)
+      runner.Step(TimeSpan.FromMilliseconds 100.0)
       let gt3 = runner.GameTime
 
       Expect.floatClose
@@ -530,9 +531,9 @@ let headlessStepReturn =
       use runner =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let gt1 = runner.GameTime
-      runner.Step(TimeSpan.FromMilliseconds(33))
+      runner.Step(TimeSpan.FromMilliseconds(33.0))
       let gt2 = runner.GameTime
 
       Expect.floatClose
@@ -559,14 +560,14 @@ let headlessStepReturn =
         )
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let gt1 = runner.GameTime
       let model1 = runner.Model
       Expect.equal model1.Count 1 "Quit frame returns updated model"
       Expect.isTrue runner.ShouldQuit "Should be quit"
 
       runner.Dispatch(Increment) // dispatch after quit — should be ignored
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let gt2 = runner.GameTime
       let model2 = runner.Model
       Expect.equal model2.Count 1 "Post-quit Step returns same model"
@@ -595,7 +596,7 @@ let headlessStepReturn =
         Increment
       ]
 
-      runner.StepN(5, TimeSpan.FromMilliseconds(16))
+      runner.StepN(5, TimeSpan.FromMilliseconds(16.0))
       let gameTime = runner.GameTime
       let model = runner.Model
 
@@ -616,7 +617,7 @@ let headlessStepReturn =
       runner.Dispatch(Increment)
 
 
-      runner.StepN(0, TimeSpan.FromMilliseconds(16))
+      runner.StepN(0, TimeSpan.FromMilliseconds(16.0))
       let gameTime = runner.GameTime
       let model = runner.Model
 
@@ -640,11 +641,11 @@ let headlessStepReturn =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let model1 = runner.Model
       Expect.equal model1.Count 1 "First step: only the dispatch"
 
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let model2 = runner.Model
       Expect.equal model2.Count 2 "Second step: deferred Increment runs"
   ]
@@ -665,7 +666,7 @@ let headlessObserver =
         )
 
       runner.DispatchMany [ Increment; Increment; Increment ]
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal observedCount 3 "Observer should see post-update model"
 
@@ -682,7 +683,7 @@ let headlessObserver =
         )
 
       runner.DispatchMany [ Increment; Decrement; Increment; Increment ]
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal snapshots.Count 1 "One frame = one snapshot"
       Expect.equal snapshots[0] 2 "Increment+Decrement+Increment+Increment = 2"
@@ -699,7 +700,7 @@ let headlessObserver =
               observedCount <- model.Count))
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal observedCount 0 "Observer should see initial model (Count=0)"
 
@@ -717,7 +718,7 @@ let headlessObserver =
               observedElapsed <- gt.ElapsedGameTime))
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(50))
+      runner.Step(TimeSpan.FromMilliseconds(50.0))
       let stepGt = runner.GameTime
 
       Expect.equal
@@ -747,9 +748,9 @@ let headlessObserver =
         )
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       runner.DispatchMany [ Increment; Increment ]
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal snapshotsA.Count 2 "Observer A should have 2 snapshots"
       Expect.equal snapshotsB.Count 2 "Observer B should have 2 snapshots"
@@ -784,7 +785,7 @@ let headlessObserver =
               order.Add(3)))
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal order.Count 3 "All three observers should fire once"
       Expect.equal order[0] 1 "First-registered observer fires first"
@@ -808,11 +809,11 @@ let headlessObserver =
         )
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore // processes, quits
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore // processes, quits
       Expect.isTrue runner.ShouldQuit "Should be quit"
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore // post-quit — observer does NOT fire
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore // post-quit — observer does NOT fire
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore // post-quit — observer does NOT fire
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore // post-quit — observer does NOT fire
 
       Expect.equal
         snapshots.Count
@@ -833,9 +834,9 @@ let headlessObserver =
               times.Add(gt.TotalTime.TotalSeconds)))
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(100)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(200)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(50)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(100.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(200.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(50.0)) |> ignore
 
       Expect.equal times.Count 3 "Should have 3 time snapshots"
       Expect.floatClose Accuracy.medium times[0] 0.1 "Frame 1: 0.1s"
@@ -858,7 +859,7 @@ let headlessObserver =
           height = 768
         )
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal observedWidth 1024 "Observer should see custom width"
       Expect.equal observedHeight 768 "Observer should see custom height"
@@ -883,7 +884,7 @@ let headlessObserver =
             |> HeadlessProgram.withObserver factory
           )
 
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isTrue
         disposed
@@ -922,7 +923,7 @@ let headlessObserver =
         new HeadlessRunner<_, _>(HeadlessProgram.mkHeadless init update)
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       let model = runner.Model
 
       Expect.equal model.Count 1 "Step should work normally with no observers"
@@ -963,7 +964,7 @@ let headlessObserver =
         Increment
       ]
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isTrue subDisposed "Subscription should be disposed"
       Expect.equal observerSnapshots.Count 1 "Observer should have 1 snapshot"
@@ -981,8 +982,8 @@ let headlessRun =
       runner.Dispatch(Increment)
 
       use cts = new CancellationTokenSource()
-      cts.CancelAfter(TimeSpan.FromMilliseconds(100))
-      let changes = runner.Run(TimeSpan.FromMilliseconds(16), cts.Token)
+      cts.CancelAfter(TimeSpan.FromMilliseconds(100.0))
+      let changes = runner.Run(TimeSpan.FromMilliseconds(16.0), cts.Token)
 
       match changes |> Seq.tryHead with
       | Some(gametime, model) ->
@@ -999,7 +1000,7 @@ let headlessRun =
       use cts = new CancellationTokenSource()
       cts.Cancel()
 
-      let changes = runner.Run(TimeSpan.FromMilliseconds(16), cts.Token)
+      let changes = runner.Run(TimeSpan.FromMilliseconds(16.0), cts.Token)
 
       Expect.isEmpty changes "No changes should have generated"
       Expect.equal runner.Model.Count 0 "Should not process any steps"
@@ -1021,10 +1022,10 @@ let headlessRun =
         )
 
       runner.Dispatch(Increment)
-      runner.Step(TimeSpan.FromMilliseconds(16))
+      runner.Step(TimeSpan.FromMilliseconds(16.0))
       Expect.isTrue runner.ShouldQuit "Should be quit"
 
-      let changes = runner.Run(TimeSpan.FromMilliseconds(16))
+      let changes = runner.Run(TimeSpan.FromMilliseconds(16.0))
 
       Expect.isEmpty
         changes
@@ -1044,7 +1045,7 @@ let headlessRun =
         let! token = Async.CancellationToken
 
         for struct (gt, model) in
-          runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+          runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           results.Add(struct (model.Count, gt.TotalTime.TotalSeconds))
 
           if results.Count >= 3 then
@@ -1053,7 +1054,7 @@ let headlessRun =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the runner never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1085,13 +1086,13 @@ let headlessRun =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           count <- count + 1
       }
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the runner never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1126,7 +1127,7 @@ let headlessRun =
         let! token = Async.CancellationToken
 
         for struct (_, model) in
-          runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+          runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           results.Add(struct (runner.ShouldQuit, model.Count))
           frameIdx <- frameIdx + 1
 
@@ -1141,7 +1142,7 @@ let headlessRun =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the runner never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1175,7 +1176,7 @@ let headlessRun =
         let! token = Async.CancellationToken
 
         for struct (_, model) in
-          runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+          runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           results.Add(model.Count)
           frameIdx <- frameIdx + 1
 
@@ -1190,7 +1191,7 @@ let headlessRun =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the runner never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1239,7 +1240,7 @@ let headlessRun =
         )
 
       runner.Dispatch(Set 0)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal runner.Model.Count 640 "Update should see the runner's width"
 

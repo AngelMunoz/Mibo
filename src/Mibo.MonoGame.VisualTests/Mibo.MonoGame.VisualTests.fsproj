@@ -18,12 +18,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Expecto" Version="10.*" />
+    <PackageReference Include="Expecto" />
     <!-- DesktopGL (SDL/OpenGL) framework package, mirroring the samples'
          MonoGL clients. Mibo.MonoGame itself compiles against
          MonoGame.Framework.Native (PrivateAssets=all); both packages ship
          the same MonoGame.Framework assembly identity, so types unify. -->
-    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6" />
+    <PackageReference Include="MonoGame.Framework.DesktopGL" />
   </ItemGroup>
 
   <ItemGroup>

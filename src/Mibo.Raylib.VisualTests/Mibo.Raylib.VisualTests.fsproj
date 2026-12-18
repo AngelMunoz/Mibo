@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Expecto" Version="10.*" />
+    <PackageReference Include="Expecto" />
   </ItemGroup>
 
   <ItemGroup>

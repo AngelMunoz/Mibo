@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Core, Mvu, Adaptive, Raylib, MonoGame — Breaking:** every library package now targets `net10.0` only; the `net8.0` target is removed. Consumers must move to `net10.0` and use `FSharp.Core` 10.0.100 or newer.
+- **Build — Breaking:** building from source requires .NET SDK `11.0.101` or a later 11.x release. Package versions are managed with Central Package Management.
+- **Templates:** the template tooling pins Fantomas 8.1.3.
 - **Templates:** the MonoGame templates (`mibo-mg-2d`, `mibo-mg-2d-adaptive`, `mibo-mg-3d`, `mibo-mg-3d-adaptive`) build their content with an F# Content Builder project (`Content/<Name>.Content.fsproj`) instead of the CLI mgcb tools: there are no `.mgcb` files, no `MonoGame.Content.Builder.Task`, and no `dotnet-mgcb` tool pins. Add an asset under `Content/` and add one `content.Include(...)` line in `Content/Builder/Builder.fs`; each client (`DesktopGL`, `DesktopVK`, `WindowsDX12`) builds into its own output folder, so parallel builds no longer race. The `Mibo.Templates` package version is now 7.1.0. The raylib templates do not change.
 - **Templates:** every template now refers to the Mibo `7.*` packages (was `6.*`), so a new game starts on the current framework release. The MonoGame `3.8.6` pins and the content-tool pins do not change: they match the framework and the Samples, and the only newer MonoGame builds are a patch release and a `3.8.7` preview.
 

@@ -12,4 +12,9 @@
              overrides this before Directory.Build.targets evaluates. -->
         <MiboReadmePath Condition="'$(MiboReadmePath)' == ''">$(MSBuildThisFileDirectory)../README.md</MiboReadmePath>
     </PropertyGroup>
+    <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.fsproj'">
+        <PackageReference Include="FSharp.Core">
+            <ExcludeAssets>contentFiles</ExcludeAssets>
+        </PackageReference>
+    </ItemGroup>
 </Project>

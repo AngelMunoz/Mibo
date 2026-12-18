@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
@@ -140,10 +140,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MonoGame.Framework.Native" Version="3.8.6" PrivateAssets="all" />
-    <PackageReference Include="FSharp.UMX" Version="1.1.0" />
-    <PackageReference Include="AssimpNetter" Version="6.0.4"/>
-    <PackageReference Include="Ionide.KeepAChangelog.Tasks" Version="0.3.3" PrivateAssets="all" />
+    <PackageReference Include="MonoGame.Framework.Native" PrivateAssets="all" />
+    <PackageReference Include="FSharp.UMX" />
+    <PackageReference Include="AssimpNetter"/>
+    <PackageReference Include="Ionide.KeepAChangelog.Tasks" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

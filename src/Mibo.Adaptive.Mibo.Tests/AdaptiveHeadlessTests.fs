@@ -111,7 +111,7 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       pos.Set(42.0f)
-      let frame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal frame.Position 42.0f "Frame should reflect the written root"
       Expect.equal frame.Velocity 1.0f "Unchanged root should keep its value"
@@ -122,13 +122,13 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       // First step initializes the program (Init + first force).
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       let baseline = posRecomputes()
 
       for i = 1 to 10 do
         pos.Set(float32 i)
 
-      let frame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal
         (posRecomputes() - baseline)
@@ -145,12 +145,12 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       // First step initializes the program (Init + first force).
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       let posBefore = posRecomputes()
       let velBefore = velRecomputes()
 
       pos.Set(5.0f)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (posRecomputes() - posBefore)
@@ -169,12 +169,12 @@ let adaptiveHeadlessTests =
 
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       let posBefore = posRecomputes()
       let velBefore = velRecomputes()
 
       for _ = 1 to 10 do
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (posRecomputes() - posBefore)
@@ -192,12 +192,12 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       for _ = 1 to 1000 do
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       let before = GC.GetAllocatedBytesForCurrentThread()
 
       for _ = 1 to 1000 do
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       let allocated = GC.GetAllocatedBytesForCurrentThread() - before
 
@@ -213,9 +213,9 @@ let adaptiveHeadlessTests =
     <| fun _ ->
       use runner = new AdaptiveHeadless<float>(mkTimeProgram())
 
-      runner.Step(TimeSpan.FromMilliseconds(100)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(200)) |> ignore
-      let frame = runner.Step(TimeSpan.FromMilliseconds(50))
+      runner.Step(TimeSpan.FromMilliseconds(100.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(200.0)) |> ignore
+      let frame = runner.Step(TimeSpan.FromMilliseconds(50.0))
 
       Expect.floatClose
         Accuracy.medium
@@ -233,7 +233,7 @@ let adaptiveHeadlessTests =
     <| fun _ ->
       use runner = new AdaptiveHeadless<float>(mkTimeProgram())
 
-      runner.Step(TimeSpan.FromMilliseconds(-16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(-16.0)) |> ignore
 
       Expect.floatClose
         Accuracy.medium
@@ -262,19 +262,19 @@ let adaptiveHeadlessTests =
 
       use runner = new AdaptiveHeadless<float>(program)
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(33)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(33.0)) |> ignore
 
       Expect.equal updates 2 "Update should run once per step"
 
       Expect.equal
         lastElapsed
-        (TimeSpan.FromMilliseconds 33)
+        (TimeSpan.FromMilliseconds 33.0)
         "Update should receive the frame's elapsed"
 
       Expect.equal
         observedFromTimeRoot
-        (TimeSpan.FromMilliseconds 33)
+        (TimeSpan.FromMilliseconds 33.0)
         "Time root should already hold the frame's time"
 
     testCase "ExitRequested stops the runner; post-quit Step is a no-op"
@@ -292,14 +292,14 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<float32>(program)
 
       pos.Set(5.0f)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       let timeBeforeQuit = runner.GameTime
 
       Expect.isFalse runner.ShouldQuit "Should not quit yet"
       Expect.equal runner.Frame 5.0f "Frame should reflect the written root"
 
       exitCell.Set(true)
-      let postQuitFrame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let postQuitFrame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.isTrue runner.ShouldQuit "Should quit after the request"
 
@@ -331,7 +331,7 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       pos.Set(7.0f)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal order.Count 3 "All three observers should fire once"
       Expect.equal order[0] 1 "First-registered observer fires first"
@@ -354,7 +354,7 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       pos.Set(3.0f)
-      runner.Step(TimeSpan.FromMilliseconds(25)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(25.0)) |> ignore
 
       Expect.equal
         observedFrame.Position
@@ -363,7 +363,7 @@ let adaptiveHeadlessTests =
 
       Expect.equal
         observedElapsed
-        (TimeSpan.FromMilliseconds 25)
+        (TimeSpan.FromMilliseconds 25.0)
         "Observer should see the frame's elapsed"
 
     testCase "IDisposable observer is disposed on runner dispose"
@@ -384,7 +384,7 @@ let adaptiveHeadlessTests =
 
       do
         use runner = new AdaptiveHeadless<TestFrame>(program)
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isTrue
         disposed
@@ -407,7 +407,7 @@ let adaptiveHeadlessTests =
 
       do
         use runner = new AdaptiveHeadless<float32>(program)
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.isTrue disposed "Init disposables should be disposed"
 
@@ -423,7 +423,7 @@ let adaptiveHeadlessTests =
 
       use runner = new AdaptiveHeadless<int>(program)
 
-      let frame = runner.StepN(5, TimeSpan.FromMilliseconds(16))
+      let frame = runner.StepN(5, TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal frame 5 "StepN should return the last forced frame"
       Expect.equal runner.Frame 5 "Runner frame should be the last frame"
@@ -434,7 +434,7 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<TestFrame>(program)
 
       pos.Set(4.0f)
-      let frame = runner.StepN(0, TimeSpan.FromMilliseconds(16))
+      let frame = runner.StepN(0, TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal frame.Position 0.0f "StepN(0) should not step"
 
@@ -457,7 +457,7 @@ let adaptiveHeadlessTests =
       use runner = new AdaptiveHeadless<int>(program)
 
       let met =
-        runner.StepUntil((fun n -> n >= 3), TimeSpan.FromMilliseconds(16), 10)
+        runner.StepUntil((fun n -> n >= 3), TimeSpan.FromMilliseconds(16.0), 10)
 
       Expect.isTrue met "Should meet the predicate within 10 frames"
       Expect.equal runner.Frame 3 "Frame should be 3"
@@ -469,7 +469,7 @@ let adaptiveHeadlessTests =
 
       let neverTrue _frame = false
 
-      let met = runner.StepUntil(neverTrue, TimeSpan.FromMilliseconds(16), 5)
+      let met = runner.StepUntil(neverTrue, TimeSpan.FromMilliseconds(16.0), 5)
 
       Expect.isFalse met "Should return false when maxFrames reached"
 
@@ -481,8 +481,8 @@ let adaptiveHeadlessTests =
       pos.Set(9.0f)
 
       use cts = new CancellationTokenSource()
-      cts.CancelAfter(TimeSpan.FromMilliseconds(100))
-      let frames = runner.Run(TimeSpan.FromMilliseconds(16), cts.Token)
+      cts.CancelAfter(TimeSpan.FromMilliseconds(100.0))
+      let frames = runner.Run(TimeSpan.FromMilliseconds(16.0), cts.Token)
 
       match frames |> Seq.tryHead with
       | Some struct (_, frame) ->
@@ -497,7 +497,7 @@ let adaptiveHeadlessTests =
       use cts = new CancellationTokenSource()
       cts.Cancel()
 
-      let frames = runner.Run(TimeSpan.FromMilliseconds(16), cts.Token)
+      let frames = runner.Run(TimeSpan.FromMilliseconds(16.0), cts.Token)
 
       Expect.isEmpty frames "No frames should have been generated"
       Expect.equal runner.Frame.Position 0.0f "Should not process any steps"
@@ -533,7 +533,7 @@ let adaptiveHeadlessTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           results.Add(
             struct (outcome.Frame, outcome.GameTime.TotalTime.TotalSeconds)
           )
@@ -552,7 +552,7 @@ let adaptiveHeadlessTests =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the game thread never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -592,13 +592,13 @@ let adaptiveHeadlessTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           count <- count + 1
       }
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the game thread never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -632,12 +632,12 @@ let adaptiveHeadlessTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           ()
       }
 
       use cts = new CancellationTokenSource()
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -660,7 +660,7 @@ let adaptiveHeadlessTests =
           (fun _ctx _gameTime -> ())
 
       use runner = new AdaptiveHeadless<float32>(program)
-      let enum = runner.RunAsync(TimeSpan.FromMilliseconds(16))
+      let enum = runner.RunAsync(TimeSpan.FromMilliseconds(16.0))
       let enumerator = enum.GetAsyncEnumerator()
 
       try
@@ -695,7 +695,7 @@ let adaptiveHeadlessTests =
 
       use runner = new AdaptiveHeadless<int>(program)
       // One 50ms frame at a 10ms step → 5 sub-steps; the frame is forced once.
-      let frame = runner.Step(TimeSpan.FromMilliseconds 50)
+      let frame = runner.Step(TimeSpan.FromMilliseconds 50.0)
 
       Expect.equal updateCount 5 "Update should run once per sub-step"
       Expect.equal frame 5 "Counter increments once per sub-step"
@@ -726,7 +726,7 @@ let adaptiveHeadlessTests =
 
       use runner = new AdaptiveHeadless<int>(program)
       // 50ms frame, 10ms step, max 3 steps → capped at 3.
-      runner.Step(TimeSpan.FromMilliseconds 50) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 50.0) |> ignore
 
       Expect.equal updateCount 3 "Update should be capped at MaxStepsPerFrame"
       Expect.equal runner.Frame 3 "Frame should reflect the capped steps"
@@ -749,7 +749,7 @@ let adaptiveHeadlessTests =
 
       use runner = new AdaptiveHeadless<int>(program)
       // 10ms < 50ms step → no sub-step this frame.
-      runner.Step(TimeSpan.FromMilliseconds 10) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 10.0) |> ignore
 
       Expect.equal updateCount 0 "No sub-step should run below one step delta"
 
@@ -789,7 +789,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           (fun _ctx _gameTime -> trace.Add "update")
 
       use runner = new AdaptiveHeadless<int>(program)
-      let frame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal
         (List.ofSeq trace)
@@ -822,7 +822,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           (fun _ctx _gameTime -> trace.Add "update")
 
       use runner = new AdaptiveHeadless<int>(program)
-      let frame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal
         (List.ofSeq trace)
@@ -853,7 +853,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       // first step's boundary drain, so the deferral is not there yet. The
       // next check sees it, after one step.
       let met =
-        runner.StepUntil((fun f -> f = 9), TimeSpan.FromMilliseconds(16))
+        runner.StepUntil((fun f -> f = 9), TimeSpan.FromMilliseconds(16.0))
 
       Expect.isTrue met "The predicate should be met after one step"
 
@@ -880,8 +880,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           (fun _ctx _gameTime -> ())
 
       use runner = new AdaptiveHeadless<int>(program)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal count 1 "The startup drain should run once, not per step"
 
@@ -919,7 +919,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           if not seenFirst then
             Expect.equal
               outcome.Frame
@@ -934,7 +934,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
             cts.Cancel()
       }
 
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -962,14 +962,14 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       use runner = new AdaptiveHeadless<int>(program)
 
       // Warm up so the owner thread (and the intent queue) exist before posting.
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       trace.Clear()
 
       runner.Post(fun () ->
         trace.Add "post"
         value.Set 42)
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
@@ -1003,7 +1003,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       use runner = new AdaptiveHeadless<int>(program)
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
@@ -1029,7 +1029,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       // Warm up so the owner thread (and the intent queue) exist before the
       // foreign thread posts. The warm-up step's Update already wrote to the
       // trace; reset it so the emptiness assertion below only sees the posts.
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       trace.Clear()
 
       use doneSignal = new ManualResetEventSlim(false)
@@ -1050,7 +1050,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
         trace
         "Foreign-thread intents must not run on the posting thread"
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
@@ -1085,7 +1085,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                     value.Set 3))))
 
       use runner = new AdaptiveHeadless<int>(program)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
@@ -1112,14 +1112,14 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                 value.Set 9))
 
       use runner = new AdaptiveHeadless<int>(program)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
         [ "update" ]
         "A next-step deferral must not run in the posting step"
 
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
@@ -1147,7 +1147,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
               ctx.Intents.post(fun () -> alive.Set false))
 
       use runner = new AdaptiveHeadless<bool>(program)
-      let frame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.isTrue posted "The intent should have been posted"
       Expect.isFalse frame "The force must see the posted intent's write"
@@ -1181,7 +1181,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                 CMap.remove 2 entities)))
 
       use runner = new AdaptiveHeadless<int>(program)
-      let frame = runner.Step(TimeSpan.FromMilliseconds(16))
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
 
       Expect.equal
         frame
@@ -1221,7 +1221,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           // The completion's write lands at a post drain; stop once it
           // reaches a frame — bounded by the timeout if it never does.
           if outcome.Frame = 42 then
@@ -1231,7 +1231,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the game thread never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1276,7 +1276,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for _ in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           // Keep consuming outcomes until the error handler runs —
           // bounded by the timeout if it never does.
           if onErrorRan then
@@ -1285,7 +1285,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the game thread never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1315,7 +1315,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       let work = asyncEx {
         let! token = Async.CancellationToken
 
-        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16), token) do
+        for outcome in runner.RunAsync(TimeSpan.FromMilliseconds(16.0), token) do
           outcomes.Add outcome
 
           // The completion's write lands at a post drain: stop once it
@@ -1328,7 +1328,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       // The bound: the token fires on both exits — the in-loop stop and this
       // timeout — so the game thread never outlives the test.
-      cts.CancelAfter 10_000
+      cts.CancelAfter(10_000)
 
       try
         Async.RunSynchronously(work, cancellationToken = cts.Token)
@@ -1375,7 +1375,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       use runner = new AdaptiveHeadless<int>(program)
       // One 50ms frame at a 10ms step → 5 sub-steps; the frame is forced once.
-      runner.Step(TimeSpan.FromMilliseconds 50) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 50.0) |> ignore
 
       // Sub-step 1: update (0 → 1), post (1 → 10). Sub-steps 2-5: update
       // only (10 → 14).
@@ -1423,7 +1423,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           (fun _ctx _gameTime -> ())
 
       use runner = new AdaptiveHeadless<float32>(program)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal attaches 1 "The first step should attach the subscription"
       Expect.equal disposes 0 "Nothing should be detached yet"
@@ -1431,10 +1431,10 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       // The map recomputes twice with fresh closure values; the key survives,
       // so the runtime must keep the attachment (identity is the key).
       runner.Post(fun () -> driver.Set 1)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       runner.Post(fun () -> driver.Set 2)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal attaches 1 "A surviving key must not re-attach on recompute"
       Expect.equal disposes 0 "A surviving key must not be detached"
@@ -1443,15 +1443,15 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       // after this step's Update; the diff at the NEXT step's boundary sees
       // the vanished key, so the detach needs one extra step.
       runner.Post(fun () -> driver.Set -1)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal disposes 1 "A vanished key should be detached"
 
       // The key returns: attach fresh (same post drain → boundary-diff lag).
       runner.Post(fun () -> driver.Set 3)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal attaches 2 "A returning key should attach again"
 
@@ -1490,7 +1490,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           (fun _ctx _gameTime -> trace.Add "update")
 
       use runner = new AdaptiveHeadless<int>(program)
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       trace.Clear()
 
       // A subscription event: the captured callback posts work for the
@@ -1501,7 +1501,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
         value.Set 5)
 
       Expect.equal runner.Frame 0 "The event must not run synchronously"
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal
         (List.ofSeq trace)
@@ -1558,19 +1558,19 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       use runner = new AdaptiveHeadless<int>(program)
 
       // Step 1 attaches the subscription and captures the emitter.
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal edgeReads 0 "No event has fired yet"
 
       fire()
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal edgeReads 1 "Update must read the edge exactly once"
 
       Expect.isFalse forceSawStarted "The clear must run before the frame force"
 
       // A step with no event: the edge must not fire again.
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal edgeReads 1 "The cleared edge must not fire again"
 
@@ -1620,11 +1620,11 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       use runner = new AdaptiveHeadless<int>(program)
 
       // Step 1 attaches the subscription and captures the emitter.
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
       fire()
 
       // One 50ms frame at a 10ms step: 5 sub-steps, one force.
-      runner.Step(TimeSpan.FromMilliseconds 50) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 50.0) |> ignore
 
       Expect.equal
         edgeReads
@@ -1676,19 +1676,19 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       // Step 1 (10ms = one sub-step, empty accumulator) attaches the
       // subscription and captures the emitter.
-      runner.Step(TimeSpan.FromMilliseconds 10) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 10.0) |> ignore
       fire()
 
       // A 5ms frame at a 10ms step converts to zero sub-steps: no Update
       // runs, the queued clear stays queued, and the edges survive for the
       // next sub-step's Update.
-      runner.Step(TimeSpan.FromMilliseconds 5) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 5.0) |> ignore
 
       Expect.equal edgeReads 0 "A zero-sub-step frame runs no Update"
 
       // 21ms accumulated: two sub-steps. The first reads the edges, the
       // clear drains after it, the second reads a clean root.
-      runner.Step(TimeSpan.FromMilliseconds 16) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds 16.0) |> ignore
 
       Expect.equal
         edgeReads
@@ -1730,7 +1730,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       use runner = new AdaptiveHeadless<int>(program)
 
       // Step 1 attaches the subscription and captures the emitter.
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       // Three events in the first frame, two in the second: each frame's
       // Update reads the merged edges exactly once, and the clear resets
@@ -1738,13 +1738,13 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
       fire()
       fire()
       fire()
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal edgeReads 1 "Three events in one frame are read once"
 
       fire()
       fire()
-      runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+      runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
 
       Expect.equal edgeReads 2 "A later frame's edges are read once more"
 
@@ -1780,7 +1780,7 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       do
         use runner = new AdaptiveHeadless<float32>(program)
-        runner.Step(TimeSpan.FromMilliseconds(16)) |> ignore
+        runner.Step(TimeSpan.FromMilliseconds(16.0)) |> ignore
         Expect.equal attaches 1 "The first step should attach the subscription"
 
         Expect.equal
