@@ -8,6 +8,7 @@ open MonoGame.Framework.Utilities
 open Mibo.Elmish
 open Mibo.Elmish.Graphics2D
 open Mibo.Elmish.Graphics3D
+open Mibo.Diagnostics
 
 // ------------------------------------------------------------------
 // Internal helpers
@@ -1615,6 +1616,7 @@ type ForwardPipelineBase
       // When post-process commands are present, render the forward pass to an offscreen target
       // so each action can sample the scene texture. Otherwise render direct to the back-buffer.
       let usePostProcess = buffer.PostProcessCount > 0
+      let defaultTarget = MonoGameDiagnostics.currentOffscreenTarget()
 
       let sceneRT: RenderTarget2D voption =
         if usePostProcess then
@@ -1895,8 +1897,10 @@ type ForwardPipelineBase
       | ValueNone, _ -> ()
       | ValueSome _, ValueNone -> ()
       | ValueSome sceneTarget, ValueSome actions ->
-        // Return to the back-buffer before draining (the forward pass drew into sceneTarget).
-        gd.SetRenderTarget(null)
+        // Return to the default target before draining (the forward pass drew into sceneTarget).
+        match defaultTarget with
+        | ValueSome target -> gd.SetRenderTarget(target)
+        | ValueNone -> gd.SetRenderTarget(null)
 
         match fullScreenQuad with
         | ValueNone -> fullScreenQuad <- ValueSome(new FullScreenQuad(gd))
@@ -1910,12 +1914,14 @@ type ForwardPipelineBase
         for i = 0 to actions.Count - 1 do
           let isLast = i = actions.Count - 1
 
-          // Last action draws to the back-buffer (null); earlier actions ping-pong through
+          // Last action draws to the default target; earlier actions ping-pong through
           // pooled targets. The destination is set (and, for intermediate targets, cleared)
           // before the action runs — the action samples `src`, not the destination.
-          let dst =
+          let dst: RenderTarget2D =
             if isLast then
-              null
+              match defaultTarget with
+              | ValueSome target -> target
+              | ValueNone -> null
             else
               rtPool.Acquire(src.Width, src.Height)
 

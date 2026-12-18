@@ -6,7 +6,7 @@
 
 - **Core, Mvu, Adaptive, Raylib, MonoGame:** an opt-in localhost HTTP/SSE agent bridge. `Program.withAgent` and `AdaptiveProgram.withAgent` enable it with `--agent` or `MIBO_AGENT=1`. Agents can send keyboard, mouse, and gamepad input, pause, step, resume, quit, read stats, stream events, and request PNG screenshots. `withAgentWith` takes explicit `AgentOptions`. The bridge binds loopback only and requires a per-run token, a valid Host, and no Origin.
 - **Core, Raylib, MonoGame:** `captureScreenshotPng` returns the frames as PNG bytes for in-memory agent and tooling captures. Raylib and MonoGame also gain `GameConfig.Hidden` and `withHidden`; Raylib honors it at window creation.
-- **MonoGame Vulkan:** agent and profiler screenshots use an offscreen render target and a full-screen blit. This path avoids the Vulkan back-buffer readback that stalls the frame. `Renderer2D` keeps the target across camera, immediate, and post-process passes. DesktopGL and DX12 keep their existing capture path.
+- **MonoGame Vulkan:** agent and profiler screenshots use an offscreen render target with a depth buffer and a full-screen blit. This path avoids the Vulkan back-buffer readback that stalls the frame. `Renderer2D` and the 3D forward pipeline keep the target across camera, shadow, immediate, and post-process passes. DesktopGL and DX12 keep their existing capture path.
 
 ### Changed
 

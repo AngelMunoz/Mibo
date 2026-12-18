@@ -83,7 +83,7 @@ module MonoGameDiagnostics =
             height,
             false,
             SurfaceFormat.Color,
-            DepthFormat.None
+            DepthFormat.Depth24
           )
 
         target <- ValueSome value

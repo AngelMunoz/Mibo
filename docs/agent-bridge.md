@@ -116,9 +116,9 @@ The profiler screenshot request and agent screenshot requests share one capture.
 
 ## Vulkan screenshots
 
-On MonoGame Vulkan, agent and profiler screenshots use an offscreen `RenderTarget2D`. The host draws the scene into the target, blits it to the backbuffer, reads it with `GetData`, and encodes the PNG. `Renderer2D` keeps the target across camera, immediate, and post-process passes. DesktopGL and DX12 keep the existing back-buffer readback.
+On MonoGame Vulkan, agent and profiler screenshots use an offscreen `RenderTarget2D` with a `Depth24` buffer. The host draws the scene into the target, blits it to the backbuffer, reads it with `GetData`, and encodes the PNG. `Renderer2D` and the 3D forward pipeline keep the target across camera, shadow, immediate, and post-process passes. DesktopGL and DX12 keep the existing back-buffer readback.
 
-This path is active when the agent or profiler is active. Direct calls to `MonoGameDiagnostics.captureScreenshot` do not use it. The workaround covers `Renderer2D`.
+This path is active when the agent or profiler is active. Direct calls to `MonoGameDiagnostics.captureScreenshot` do not use it. The workaround covers `Renderer2D` and the default 3D forward pipeline.
 
 ## Driver lease
 
