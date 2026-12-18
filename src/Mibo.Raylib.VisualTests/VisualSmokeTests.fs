@@ -12,6 +12,7 @@ open Mibo.Elmish.Graphics
 open Mibo.Elmish.Graphics2D
 open Mibo.Elmish.Graphics3D
 open Mibo.Elmish.Graphics3D.Pipelines
+open Mibo.Diagnostics
 open Mibo.VisualTests
 
 // ── Shared colors ────────────────────────────────────────────────
@@ -28,6 +29,31 @@ let private greenMibo = Color.rgb 0uy 255uy 0uy
 let private greenRgba = RgbaColor.rgb 0uy 255uy 0uy
 let private navyRl = Raylib_cs.Color(10, 15, 30, 255)
 let private navyRgba = RgbaColor.rgb 10uy 15uy 30uy
+
+// ── Screenshot decoding ──────────────────────────────────────────
+
+let private decodePng(png: byte[]) : CapturedFrame =
+  let image = Raylib.LoadImageFromMemory(".png", png)
+
+  try
+    let bytes = Array.zeroCreate<byte>(image.Width * image.Height * 4)
+
+    for y = 0 to image.Height - 1 do
+      for x = 0 to image.Width - 1 do
+        let color = Raylib.GetImageColor(image, x, y)
+        let i = (y * image.Width + x) * 4
+        bytes[i] <- color.R
+        bytes[i + 1] <- color.G
+        bytes[i + 2] <- color.B
+        bytes[i + 3] <- color.A
+
+    {
+      Width = image.Width
+      Height = image.Height
+      Rgba = bytes
+    }
+  finally
+    Raylib.UnloadImage image
 
 // ── Renderer lifetime ────────────────────────────────────────────
 // Renderer constructors and Dispose run GL calls, so both go through the
@@ -131,7 +157,7 @@ let private stressColors: (Color * RgbaColor)[] = [|
   (Color.rgb 255uy 128uy 0uy, RgbaColor.rgb 255uy 128uy 0uy)
 |]
 
-/// <summary>All 5 raylib visual smoke tests.</summary>
+/// <summary>All 6 raylib visual smoke tests.</summary>
 let tests(dispatcher: MainThreadGpuDispatcher<RaylibGpuContext>) =
   testList "Raylib visual smoke" [
     // ── Test 1: 2D clear, rects, Y orientation ───────────────────
@@ -446,6 +472,184 @@ let tests(dispatcher: MainThreadGpuDispatcher<RaylibGpuContext>) =
             Expect.equal (bytes[0..7]) PngCodec.magicHeader "PNG magic header"
             return ()
           })
+
+      return ()
+    }
+
+    // ── Test 6: screenshot capture flushes pending geometry ─────
+    testTask
+      "screenshot capture includes freshly drawn rectangles before frame end" {
+      let config: Renderer2DConfig = { ClearColor = ValueSome darkBlueRl }
+
+      let view
+        (_ctx: GameContext)
+        (_model: unit)
+        (buffer: RenderBuffer2D)
+        : unit =
+        buffer
+          .fillRect(32f, 32f, 64f, 64f, redMibo)
+          .fillRect(160f, 160f, 64f, 64f, greenMibo)
+          .drop()
+
+      let expected = VisualAssert.solidFrame 256 256 darkBlueRgba
+
+      VisualAssert.fillRect expected (PixelRegion.create 32 32 64 64) redRgba
+
+      VisualAssert.fillRect
+        expected
+        (PixelRegion.create 160 160 64 64)
+        greenRgba
+
+      let path =
+        Path.Combine(
+          VisualAssert.artifactsDir
+            RaylibHarness.backendName
+            "screenshot-capture",
+          "capture.png"
+        )
+
+      // Start from a clean file so the test proves the capture wrote it.
+      if File.Exists(path) then
+        File.Delete(path)
+
+      let mutable pngBytes = Array.empty<byte>
+      let mutable pngWidth = 0
+      let mutable pngHeight = 0
+
+      do!
+        withRenderer2DAsync dispatcher config view (fun renderer -> task {
+          let! frame =
+            RaylibHarness.renderFrameAsync dispatcher (fun ctx time ->
+              renderer.Draw(ctx, (), time)
+
+              // Capture before any other flush. Only the capture's own
+              // DrawRenderBatchActive call can make the queued rects visible.
+              let struct (bytes, width, height) =
+                RaylibDiagnostics.captureScreenshotPng()
+
+              pngBytes <- bytes
+              pngWidth <- width
+              pngHeight <- height
+
+              // Cover the file capture API after the PNG flush happened.
+              RaylibDiagnostics.captureScreenshot path)
+
+          Expect.isTrue (File.Exists path) $"captureScreenshot wrote %s{path}."
+
+          let fileBytes = File.ReadAllBytes path
+
+          let! decodedPng, decodedFile =
+            RaylibHarness.runAsync dispatcher (fun _ ->
+              decodePng pngBytes, decodePng fileBytes)
+
+          Expect.equal
+            decodedPng.Width
+            frame.Width
+            "decoded capture has the render width"
+
+          Expect.equal
+            decodedPng.Height
+            frame.Height
+            "decoded capture has the render height"
+
+          Expect.equal
+            pngWidth
+            frame.Width
+            "captureScreenshotPng reports the render width"
+
+          Expect.equal
+            pngHeight
+            frame.Height
+            "captureScreenshotPng reports the render height"
+
+          VisualAssert.withFailureArtifacts
+            RaylibHarness.backendName
+            "screenshot-capture"
+            frame
+            (ValueSome expected)
+            (fun () ->
+              VisualAssert.expectPixelNear
+                decodedPng
+                64
+                64
+                redRgba
+                2
+                "top-left rect center is red"
+
+              VisualAssert.expectPixelNear
+                decodedPng
+                64
+                192
+                darkBlueRgba
+                2
+                "(64,192) stays the clear color"
+
+              VisualAssert.expectPixelNear
+                decodedPng
+                192
+                64
+                darkBlueRgba
+                2
+                "(192,64) stays the clear color"
+
+              VisualAssert.expectPixelNear
+                decodedPng
+                192
+                192
+                greenRgba
+                2
+                "bottom-right rect center is green"
+
+              Expect.equal
+                (VisualAssert.matchRatio
+                  decodedPng
+                  (PixelRegion.create 32 32 64 64)
+                  redRgba
+                  2)
+                1.0
+                "the red rect covers its full 64x64 region"
+
+              Expect.equal
+                (VisualAssert.matchRatio
+                  decodedPng
+                  (PixelRegion.create 96 32 8 64)
+                  redRgba
+                  2)
+                0.0
+                "no red pixels start right of the 64px wide rect"
+
+              Expect.equal
+                (VisualAssert.matchRatio
+                  decodedPng
+                  (PixelRegion.create 32 96 64 8)
+                  redRgba
+                  2)
+                0.0
+                "no red pixels start below the 64px tall rect"
+
+              VisualAssert.expectFramesSimilar
+                decodedPng
+                frame
+                2
+                0.0
+                "decoded capture matches the top-down readback"
+
+              VisualAssert.expectFramesSimilar
+                decodedFile
+                decodedPng
+                2
+                0.0
+                "file capture matches the in-memory PNG capture"
+
+              VisualAssert.expectFramesSimilar
+                decodedPng
+                expected
+                2
+                0.0
+                "decoded capture matches the expected layout")
+
+          return ()
+        })
 
       return ()
     }

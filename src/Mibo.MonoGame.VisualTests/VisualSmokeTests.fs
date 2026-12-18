@@ -13,6 +13,7 @@ open Mibo.Elmish.Graphics
 open Mibo.Elmish.Graphics2D
 open Mibo.Elmish.Graphics3D
 open Mibo.Elmish.Graphics3D.Pipelines
+open Mibo.Diagnostics
 open Mibo.VisualTests
 
 // XNA names that Mibo names shadow (Mibo.Color wins, Numerics vectors win).
@@ -31,8 +32,32 @@ let private redXna = XnaColor(255, 0, 0, 255)
 let private redRgba = RgbaColor.rgb 255uy 0uy 0uy
 let private greenMibo = Color.rgb 0uy 255uy 0uy
 let private greenRgba = RgbaColor.rgb 0uy 255uy 0uy
+let private yellowMibo = Color.rgb 255uy 255uy 0uy
+let private yellowRgba = RgbaColor.rgb 255uy 255uy 0uy
 let private navyXna = XnaColor(10, 15, 30, 255)
 let private navyRgba = RgbaColor.rgb 10uy 15uy 30uy
+
+// ── Screenshot decoding ──────────────────────────────────────────
+
+let private decodePng (device: GraphicsDevice) (png: byte[]) : CapturedFrame =
+  use stream = new MemoryStream(png)
+  use texture = Texture2D.FromStream(device, stream)
+  let pixels = Array.zeroCreate<XnaColor>(texture.Width * texture.Height)
+  texture.GetData(pixels)
+  let bytes = Array.zeroCreate<byte>(pixels.Length * 4)
+
+  for i = 0 to pixels.Length - 1 do
+    let pixel = pixels[i]
+    bytes[i * 4] <- pixel.R
+    bytes[i * 4 + 1] <- pixel.G
+    bytes[i * 4 + 2] <- pixel.B
+    bytes[i * 4 + 3] <- pixel.A
+
+  {
+    Width = texture.Width
+    Height = texture.Height
+    Rgba = bytes
+  }
 
 // ── Renderer lifetime ────────────────────────────────────────────
 // Renderer constructors and Dispose run GL calls, so both go through the
@@ -138,7 +163,7 @@ let private stressColors: (Color * RgbaColor)[] = [|
   (Color.rgb 255uy 128uy 0uy, RgbaColor.rgb 255uy 128uy 0uy)
 |]
 
-/// <summary>All 5 MonoGame visual smoke tests.</summary>
+/// <summary>All 6 MonoGame visual smoke tests.</summary>
 let tests(dispatcher: MainThreadGpuDispatcher<MonoGameGpuContext>) =
   testList "MonoGame visual smoke" [
     // ── Test 1: 2D clear, rects, Y orientation ───────────────────
@@ -471,6 +496,169 @@ let tests(dispatcher: MainThreadGpuDispatcher<MonoGameGpuContext>) =
             Expect.equal (bytes[0..7]) PngCodec.magicHeader "PNG magic header"
             return ()
           })
+
+      return ()
+    }
+
+    // ── Test 6: screenshot capture ───────────────────────────────
+    testTask "screenshot capture matches top-down readback and in-memory PNG" {
+      let config: Renderer2DConfig = { ClearColor = ValueSome darkBlueXna }
+
+      let view
+        (_ctx: GameContext)
+        (_model: unit)
+        (buffer: RenderBuffer2D)
+        : unit =
+        buffer
+          .fillRect(32f, 32f, 64f, 64f, redMibo)
+          .fillRect(160f, 160f, 64f, 64f, greenMibo)
+          .fillRect(160f, 32f, 64f, 32f, yellowMibo)
+          .drop()
+
+      let expected = VisualAssert.solidFrame 256 256 darkBlueRgba
+
+      VisualAssert.fillRect expected (PixelRegion.create 32 32 64 64) redRgba
+
+      VisualAssert.fillRect
+        expected
+        (PixelRegion.create 160 160 64 64)
+        greenRgba
+
+      VisualAssert.fillRect
+        expected
+        (PixelRegion.create 160 32 64 32)
+        yellowRgba
+
+      let path =
+        Path.Combine(
+          VisualAssert.artifactsDir
+            MonoGameHarness.backendName
+            "screenshot-capture",
+          "capture.png"
+        )
+
+      // Start from a clean file so the test proves the capture wrote it.
+      if File.Exists(path) then
+        File.Delete(path)
+
+      let mutable pngBytes = Array.empty<byte>
+      let mutable pngWidth = 0
+      let mutable pngHeight = 0
+
+      do!
+        withRenderer2DAsync dispatcher config view (fun renderer -> task {
+          let! (device: GraphicsDevice) =
+            MonoGameHarness.runAsync dispatcher (fun gpu -> gpu.Device)
+
+          let! frame =
+            MonoGameHarness.renderFrameAsync dispatcher (fun ctx time ->
+              renderer.Draw(ctx, (), time)
+              MonoGameDiagnostics.captureScreenshot device path
+
+              let struct (bytes, width, height) =
+                MonoGameDiagnostics.captureScreenshotPng device
+
+              pngBytes <- bytes
+              pngWidth <- width
+              pngHeight <- height)
+
+          Expect.isTrue (File.Exists path) $"captureScreenshot wrote %s{path}."
+
+          let fileBytes = File.ReadAllBytes path
+
+          let! decodedFile, decodedPng =
+            MonoGameHarness.runAsync dispatcher (fun gpu ->
+              decodePng gpu.Device fileBytes, decodePng gpu.Device pngBytes)
+
+          Expect.equal
+            decodedFile.Width
+            frame.Width
+            "decoded file capture has the back-buffer width"
+
+          Expect.equal
+            decodedFile.Height
+            frame.Height
+            "decoded file capture has the back-buffer height"
+
+          Expect.equal
+            pngWidth
+            frame.Width
+            "captureScreenshotPng reports the back-buffer width"
+
+          Expect.equal
+            pngHeight
+            frame.Height
+            "captureScreenshotPng reports the back-buffer height"
+
+          VisualAssert.withFailureArtifacts
+            MonoGameHarness.backendName
+            "screenshot-capture"
+            frame
+            (ValueSome expected)
+            (fun () ->
+              VisualAssert.expectPixelNear
+                decodedFile
+                64
+                64
+                redRgba
+                2
+                "top-left rect center is red"
+
+              VisualAssert.expectPixelNear
+                decodedFile
+                64
+                192
+                darkBlueRgba
+                2
+                "(64,192) stays the clear color"
+
+              VisualAssert.expectPixelNear
+                decodedFile
+                192
+                64
+                darkBlueRgba
+                2
+                "(192,64) stays the clear color"
+
+              VisualAssert.expectPixelNear
+                decodedFile
+                192
+                192
+                greenRgba
+                2
+                "bottom-right rect center is green"
+
+              VisualAssert.expectPixelNear
+                decodedFile
+                192
+                48
+                yellowRgba
+                2
+                "top-right rect center is yellow"
+
+              VisualAssert.expectFramesSimilar
+                decodedFile
+                frame
+                2
+                0.0
+                "decoded file capture matches the top-down readback"
+
+              VisualAssert.expectFramesSimilar
+                decodedPng
+                decodedFile
+                2
+                0.0
+                "in-memory PNG capture matches the file capture"
+
+              VisualAssert.expectFramesSimilar
+                decodedFile
+                expected
+                2
+                0.0
+                "decoded capture matches the expected layout")
+
+          return ()
+        })
 
       return ()
     }

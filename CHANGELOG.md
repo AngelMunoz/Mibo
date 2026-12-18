@@ -11,6 +11,11 @@
 - **Templates:** the MonoGame templates (`mibo-mg-2d`, `mibo-mg-2d-adaptive`, `mibo-mg-3d`, `mibo-mg-3d-adaptive`) build their content with an F# Content Builder project (`Content/<Name>.Content.fsproj`) instead of the CLI mgcb tools: there are no `.mgcb` files, no `MonoGame.Content.Builder.Task`, and no `dotnet-mgcb` tool pins. Add an asset under `Content/` and add one `content.Include(...)` line in `Content/Builder/Builder.fs`; each client (`DesktopGL`, `DesktopVK`, `WindowsDX12`) builds into its own output folder, so parallel builds no longer race. The `Mibo.Templates` package version is now 7.1.0. The raylib templates do not change.
 - **Templates:** every template now refers to the Mibo `7.*` packages (was `6.*`), so a new game starts on the current framework release. The MonoGame `3.8.6` pins and the content-tool pins do not change: they match the framework and the Samples, and the only newer MonoGame builds are a patch release and a `3.8.7` preview.
 
+### Fixed
+
+- **MonoGame:** DesktopGL screenshots now save with the correct top-down orientation.
+- **Raylib:** screenshot capture now flushes pending draw commands before it reads the frame.
+
 ### Removed
 
 - **Core — Breaking:** the deprecated 2D and 3D grid compatibility APIs. This removes `HexGrid`, `HexLayout`/`HexGridSection`, `LayeredGrid2D`/`LayeredLayout`, `LayeredHexGrid`/`LayeredHexLayout`, `CellGrid3D`, `Layout3D`/`GridSection3D`, `HexGrid3D`, `HexLayout3D`/`HexGrid3DSection`, `Grid3DSpatial`, `Hex3DSpatial`, the layered 3D grids (`LayeredGrid3D`, `LayeredLayout3D`, `LayeredHexGrid3D`, `LayeredHexLayout3D`), and the `Platformer`, `TopDown`, `Terrain`, and `Interior` stamp modules. Author hex maps with `CellGrid2D.createHex` and the Flow DSL, author 3D worlds as a 2D grid with per-column height, and keep layered grids in your own dictionary; `BoundingBox` remains.
