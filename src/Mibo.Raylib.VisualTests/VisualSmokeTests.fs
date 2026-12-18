@@ -32,7 +32,7 @@ let private navyRgba = RgbaColor.rgb 10uy 15uy 30uy
 
 // ── Screenshot decoding ──────────────────────────────────────────
 
-let private decodePng(png: byte[]) : CapturedFrame =
+let decodePng(png: byte[]) : CapturedFrame =
   let image = Raylib.LoadImageFromMemory(".png", png)
 
   try

@@ -9,7 +9,7 @@ open Raylib_cs
 /// <summary>Screen capture for the raylib backend.</summary>
 module RaylibDiagnostics =
 
-  let private withScreenImage(encode: Image -> int -> int -> 'T) : 'T =
+  let withScreenImage(encode: Image -> int -> int -> 'T) : 'T =
     // Draw calls can still sit in the render batch at this point. Flush the
     // batch before reading the screen so the capture includes the whole frame.
     Rlgl.DrawRenderBatchActive()
