@@ -387,3 +387,9 @@ module Diagnostics =
       $"alloc {stats.AllocatedBytes / 1024L} KB | gen0 {stats.Gen0Collections} | gen1 {stats.Gen1Collections} | gen2 {stats.Gen2Collections}{gpuPart}{slowPart}"
 
     $"{line1}\n{line2}"
+
+type ScreenshotPng = {
+  Bytes: byte[]
+  Width: int
+  Height: int
+}
