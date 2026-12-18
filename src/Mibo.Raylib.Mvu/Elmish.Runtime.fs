@@ -121,10 +121,10 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
       serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
     let writePngFile(path: string, png: byte[]) =
-      let dir = Path.GetDirectoryName path
-
-      if not(String.IsNullOrEmpty dir) then
-        Directory.CreateDirectory(dir) |> ignore
+      match Path.GetDirectoryName path with
+      | null
+      | "" -> ()
+      | dir -> Directory.CreateDirectory(dir) |> ignore
 
       File.WriteAllBytes(path, png)
 

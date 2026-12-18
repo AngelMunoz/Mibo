@@ -20,18 +20,20 @@ module MonoGameDiagnostics =
   /// An offscreen target and full-screen blit for MonoGame Vulkan screenshots.
   /// </summary>
   type internal OffscreenScreenshot =
-    new: device: GraphicsDevice -> OffscreenScreenshot
+    inherit IDisposable
 
     /// <summary>Binds the offscreen target for scene rendering.</summary>
-    member BeginDraw: unit -> unit
+    abstract BeginDraw: unit -> unit
 
     /// <summary>Binds the back buffer and blits the offscreen target to it.</summary>
-    member EndDrawAndBlit: unit -> unit
+    abstract EndDrawAndBlit: unit -> unit
 
     /// <summary>Reads the offscreen target and encodes PNG bytes.</summary>
-    member CapturePng: unit -> ScreenshotPng
+    abstract CapturePng: unit -> ScreenshotPng
 
-    interface IDisposable
+  /// <summary>Creates an offscreen screenshot target for the device.</summary>
+  module internal OffscreenScreenshot =
+    val create: device: GraphicsDevice -> OffscreenScreenshot
 
   /// <summary>
   /// Saves the back buffer to a PNG file at the given path.

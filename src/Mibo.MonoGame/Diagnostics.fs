@@ -19,7 +19,7 @@ module MonoGameDiagnostics =
     Stream: Stream
   }
 
-  let encodeColors (args: ScreenshotEncodeArgs) =
+  let encodeColors(args: ScreenshotEncodeArgs) =
     use texture =
       new Texture2D(
         args.Device,
@@ -41,6 +41,7 @@ module MonoGameDiagnostics =
 
     let data = Array.zeroCreate<Color>(width * height)
     device.GetBackBufferData(data)
+
     encodeColors {
       Device = device
       Width = width
@@ -58,36 +59,48 @@ module MonoGameDiagnostics =
 
   let internal currentOffscreenTarget() = activeTarget
 
-  type internal OffscreenScreenshot(device: GraphicsDevice) =
-    let mutable target: RenderTarget2D voption = ValueNone
-    let mutable batch: SpriteBatch voption = ValueNone
-    let mutable size = struct (0, 0)
+  type internal OffscreenScreenshot =
+    inherit IDisposable
+    abstract BeginDraw: unit -> unit
+    abstract EndDrawAndBlit: unit -> unit
+    abstract CapturePng: unit -> ScreenshotPng
 
-    let disposeTarget() =
-      match target with
+  type OffscreenScreenshotState = {
+    Device: GraphicsDevice
+    mutable Target: RenderTarget2D voption
+    mutable Batch: SpriteBatch voption
+    mutable Width: int
+    mutable Height: int
+  }
+
+  module OffscreenScreenshot =
+
+    let disposeTarget(state: OffscreenScreenshotState) =
+      match state.Target with
       | ValueSome value ->
         value.Dispose()
-        target <- ValueNone
+        state.Target <- ValueNone
       | ValueNone -> ()
 
-      size <- struct (0, 0)
+      state.Width <- 0
+      state.Height <- 0
 
-    let ensureTarget() =
-      let parameters = device.PresentationParameters
+    let ensureTarget(state: OffscreenScreenshotState) =
+      let parameters = state.Device.PresentationParameters
       let width = parameters.BackBufferWidth
       let height = parameters.BackBufferHeight
 
       if width <= 0 || height <= 0 then
         invalidOp "The back buffer has no valid size."
 
-      match target with
+      match state.Target with
       | ValueSome value when value.Width = width && value.Height = height -> ()
       | _ ->
-        disposeTarget()
+        disposeTarget state
 
         let value =
           new RenderTarget2D(
-            device,
+            state.Device,
             width,
             height,
             false,
@@ -95,69 +108,90 @@ module MonoGameDiagnostics =
             DepthFormat.Depth24
           )
 
-        target <- ValueSome value
-        size <- struct (width, height)
+        state.Target <- ValueSome value
+        state.Width <- width
+        state.Height <- height
 
-    let ensureBatch() =
-      match batch with
+    let ensureBatch(state: OffscreenScreenshotState) =
+      match state.Batch with
       | ValueSome _ -> ()
-      | ValueNone -> batch <- ValueSome(new SpriteBatch(device))
+      | ValueNone -> state.Batch <- ValueSome(new SpriteBatch(state.Device))
 
-    member _.BeginDraw() =
-      ensureTarget()
-      ensureBatch()
+    let beginDraw(state: OffscreenScreenshotState) =
+      ensureTarget state
+      ensureBatch state
 
-      match target with
+      match state.Target with
       | ValueSome value ->
         activeTarget <- ValueSome value
-        device.SetRenderTarget(value)
+        state.Device.SetRenderTarget(value)
       | ValueNone -> ()
 
-    member _.EndDrawAndBlit() =
+    let endDrawAndBlit(state: OffscreenScreenshotState) =
       activeTarget <- ValueNone
-      device.SetRenderTarget(null)
+      state.Device.SetRenderTarget(null)
 
-      match target, batch with
+      match state.Target, state.Batch with
       | ValueSome value, ValueSome spriteBatch ->
-        let struct (width, height) = size
         spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque)
-        spriteBatch.Draw(value, Rectangle(0, 0, width, height), Color.White)
+
+        spriteBatch.Draw(
+          value,
+          Rectangle(0, 0, state.Width, state.Height),
+          Color.White
+        )
+
         spriteBatch.End()
       | _ -> ()
 
-    member _.CapturePng() =
-      match target with
+    let capturePng(state: OffscreenScreenshotState) =
+      match state.Target with
       | ValueNone -> invalidOp "No offscreen screenshot target is active."
       | ValueSome value ->
-        let struct (width, height) = size
-        let data = Array.zeroCreate<Color>(width * height)
+        let data = Array.zeroCreate<Color>(state.Width * state.Height)
         value.GetData(data)
         use stream = new MemoryStream()
 
         encodeColors {
-          Device = device
-          Width = width
-          Height = height
+          Device = state.Device
+          Width = state.Width
+          Height = state.Height
           Data = data
           Stream = stream
         }
 
         {
           Bytes = stream.ToArray()
-          Width = width
-          Height = height
+          Width = state.Width
+          Height = state.Height
         }
 
-    interface IDisposable with
-      member _.Dispose() =
-        activeTarget <- ValueNone
-        disposeTarget()
+    let dispose(state: OffscreenScreenshotState) =
+      activeTarget <- ValueNone
+      disposeTarget state
 
-        match batch with
-        | ValueSome value ->
-          value.Dispose()
-          batch <- ValueNone
-        | ValueNone -> ()
+      match state.Batch with
+      | ValueSome value ->
+        value.Dispose()
+        state.Batch <- ValueNone
+      | ValueNone -> ()
+
+    let create(device: GraphicsDevice) : OffscreenScreenshot =
+      let state: OffscreenScreenshotState = {
+        Device = device
+        Target = ValueNone
+        Batch = ValueNone
+        Width = 0
+        Height = 0
+      }
+
+      {
+        new OffscreenScreenshot with
+          member _.BeginDraw() = beginDraw state
+          member _.EndDrawAndBlit() = endDrawAndBlit state
+          member _.CapturePng() = capturePng state
+          member _.Dispose() = dispose state
+      }
 
   /// <summary>
   /// Saves the back buffer to a PNG file at the given path.

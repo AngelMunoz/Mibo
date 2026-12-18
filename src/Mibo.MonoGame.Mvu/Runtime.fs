@@ -108,10 +108,10 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
     serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
   let writePngFile(path: string, png: byte[]) =
-    let dir = Path.GetDirectoryName path
-
-    if not(String.IsNullOrEmpty dir) then
-      Directory.CreateDirectory(dir) |> ignore
+    match Path.GetDirectoryName path with
+    | null
+    | "" -> ()
+    | dir -> Directory.CreateDirectory(dir) |> ignore
 
     File.WriteAllBytes(path, png)
 
@@ -290,6 +290,10 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               (match profilerOpt with
                | ValueSome profiler -> profiler.NoteSlowFrame()
                | ValueNone -> ())
+          else
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.EndUpdate()
+             | ValueNone -> ())
         else
           (match profilerOpt with
            | ValueSome profiler -> profiler.EndUpdate()
@@ -347,7 +351,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               | ValueSome target -> target
               | ValueNone ->
                 let target =
-                  new MonoGameDiagnostics.OffscreenScreenshot(
+                  MonoGameDiagnostics.OffscreenScreenshot.create(
                     this.GraphicsDevice
                   )
 
