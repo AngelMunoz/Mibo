@@ -32,14 +32,14 @@ let private redXna = XnaColor(255, 0, 0, 255)
 let private redRgba = RgbaColor.rgb 255uy 0uy 0uy
 let private greenMibo = Color.rgb 0uy 255uy 0uy
 let private greenRgba = RgbaColor.rgb 0uy 255uy 0uy
-let private yellowMibo = Color.rgb 255uy 255uy 0uy
-let private yellowRgba = RgbaColor.rgb 255uy 255uy 0uy
+let yellowMibo = Color.rgb 255uy 255uy 0uy
+let yellowRgba = RgbaColor.rgb 255uy 255uy 0uy
 let private navyXna = XnaColor(10, 15, 30, 255)
 let private navyRgba = RgbaColor.rgb 10uy 15uy 30uy
 
 // ── Screenshot decoding ──────────────────────────────────────────
 
-let private decodePng (device: GraphicsDevice) (png: byte[]) : CapturedFrame =
+let decodePng (device: GraphicsDevice) (png: byte[]) : CapturedFrame =
   use stream = new MemoryStream(png)
   use texture = Texture2D.FromStream(device, stream)
   let pixels = Array.zeroCreate<XnaColor>(texture.Width * texture.Height)

@@ -9,7 +9,7 @@ open MonoGame.Framework.Utilities
 /// <summary>Screen capture for the MonoGame backends.</summary>
 module MonoGameDiagnostics =
 
-  let private encodeColors
+  let encodeColors
     (device: GraphicsDevice)
     (width: int)
     (height: int)
@@ -22,7 +22,7 @@ module MonoGameDiagnostics =
     texture.SetData(data)
     texture.SaveAsPng(stream, width, height)
 
-  let private captureScreenshotToStream
+  let captureScreenshotToStream
     (device: GraphicsDevice)
     (stream: Stream)
     : struct (int * int) =
@@ -42,7 +42,7 @@ module MonoGameDiagnostics =
   let useRenderTargetScreenshots() =
     PlatformInfo.GraphicsBackend = GraphicsBackend.Vulkan
 
-  let mutable private activeTarget: RenderTarget2D voption = ValueNone
+  let mutable activeTarget: RenderTarget2D voption = ValueNone
 
   let internal currentOffscreenTarget() = activeTarget
 

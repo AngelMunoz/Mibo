@@ -63,16 +63,16 @@ type internal AgentStartup = { Options: AgentOptions; Hidden: bool }
 
 /// <summary>Resolves command-line flags and environment variables for the agent bridge.</summary>
 module internal AgentStartup =
-  let private truthy(value: string) =
+  let truthy(value: string) =
     let trimmed = value.Trim()
     trimmed = "1" || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase)
 
-  let private envValue (getEnv: string -> string option) name =
+  let envValue (getEnv: string -> string option) name =
     match getEnv name with
     | Some value when not(String.IsNullOrWhiteSpace value) -> Some value
     | _ -> None
 
-  let private parsePort (source: string) (text: string) =
+  let parsePort (source: string) (text: string) =
     match
       Int32.TryParse(
         text.Trim(),
@@ -270,10 +270,10 @@ type internal ScreenshotWaiter(id: int64, path: string voption, isAsync: bool) =
   member _.Completion = completion
 
 // ---------------------------------------------------------------------------
-// Compile-time private helpers
+// Compile-time helpers
 // ---------------------------------------------------------------------------
 
-type private AgentEvent =
+type AgentEvent =
   | StepCompleted of id: int64 * result: AgentStepResult
   | StepFailed of id: int64 * code: string * message: string
   | ScreenshotCompleted of
@@ -285,20 +285,20 @@ type private AgentEvent =
   | ScreenshotFailed of id: int64 * message: string
   | Crash of message: string
 
-type private SseSubscriber = {
+type SseSubscriber = {
   Id: int
   Channel: Channel<AgentEvent>
   Done: TaskCompletionSource<unit>
 }
 
-module private FrameStatsCompare =
-  let private optFloatEqual (a: float32 voption) (b: float32 voption) =
+module FrameStatsCompare =
+  let optFloatEqual (a: float32 voption) (b: float32 voption) =
     match a, b with
     | ValueNone, ValueNone -> true
     | ValueSome x, ValueSome y -> x = y
     | _ -> false
 
-  let private optInt64Equal (a: int64 voption) (b: int64 voption) =
+  let optInt64Equal (a: int64 voption) (b: int64 voption) =
     match a, b with
     | ValueNone, ValueNone -> true
     | ValueSome x, ValueSome y -> x = y
@@ -322,20 +322,20 @@ module private FrameStatsCompare =
     && optInt64Equal a.GpuPrimitives b.GpuPrimitives
     && optInt64Equal a.GpuTextureBinds b.GpuTextureBinds
 
-module private AgentPaths =
-  let private pathComparison =
+module AgentPaths =
+  let pathComparison =
     if OperatingSystem.IsWindows() then
       StringComparison.OrdinalIgnoreCase
     else
       StringComparison.Ordinal
 
-  let private isReparse(path: string) =
+  let isReparse(path: string) =
     try
       File.GetAttributes(path).HasFlag FileAttributes.ReparsePoint
     with _ ->
       false
 
-  let private reservedDeviceNames =
+  let reservedDeviceNames =
     let names = HashSet<string>(StringComparer.OrdinalIgnoreCase)
 
     for name in [ "CON"; "PRN"; "AUX"; "NUL" ] do
@@ -347,7 +347,7 @@ module private AgentPaths =
 
     names
 
-  let private rootPrefix(root: string) =
+  let rootPrefix(root: string) =
     if root.EndsWith(string Path.DirectorySeparatorChar) then
       root
     else
@@ -564,7 +564,7 @@ module private AgentPaths =
     with ex ->
       Error ex.Message
 
-module private AgentJson =
+module AgentJson =
   let bytes(write: Utf8JsonWriter -> unit) : byte[] =
     let buffer = ArrayBufferWriter<byte>()
     let writer = new Utf8JsonWriter(buffer, JsonWriterOptions())
@@ -598,11 +598,7 @@ module private AgentJson =
   let errorBytes (code: string) (message: string) =
     bytes(fun writer -> writeErrorFields writer code message)
 
-  let private writeFloat
-    (writer: Utf8JsonWriter)
-    (name: string)
-    (value: float32)
-    =
+  let writeFloat (writer: Utf8JsonWriter) (name: string) (value: float32) =
     writer.WritePropertyName name
 
     if Single.IsFinite value then
@@ -610,7 +606,7 @@ module private AgentJson =
     else
       writer.WriteNullValue()
 
-  let private writeOptionalFloat
+  let writeOptionalFloat
     (writer: Utf8JsonWriter)
     (name: string)
     (value: float32 voption)
@@ -621,7 +617,7 @@ module private AgentJson =
       writer.WritePropertyName name
       writer.WriteNullValue()
 
-  let private writeOptionalInt64
+  let writeOptionalInt64
     (writer: Utf8JsonWriter)
     (name: string)
     (value: int64 voption)
@@ -632,7 +628,7 @@ module private AgentJson =
     | ValueSome v -> writer.WriteNumberValue(v: int64)
     | ValueNone -> writer.WriteNullValue()
 
-  let private writeProfiler (writer: Utf8JsonWriter) (stats: FrameStats) =
+  let writeProfiler (writer: Utf8JsonWriter) (stats: FrameStats) =
     writer.WriteStartObject()
     writeFloat writer "framesPerSecond" stats.FramesPerSecond
     writeOptionalFloat writer "drawsPerSecond" stats.DrawsPerSecond
@@ -740,7 +736,7 @@ module private AgentJson =
     writer.WriteNumber("ttlSeconds", ttlSeconds)
     writer.WriteEndObject()
 
-module private AgentEvents =
+module AgentEvents =
   let format(event: AgentEvent) : string =
     let eventName, json =
       match event with
@@ -780,14 +776,14 @@ module private AgentEvents =
     let data = Encoding.UTF8.GetString json
     $"event: {eventName}\ndata: {data}\n\n"
 
-module private AgentQuery =
-  let private hexValue(c: char) =
+module AgentQuery =
+  let hexValue(c: char) =
     if c >= '0' && c <= '9' then int c - int '0'
     elif c >= 'a' && c <= 'f' then int c - int 'a' + 10
     elif c >= 'A' && c <= 'F' then int c - int 'A' + 10
     else -1
 
-  let private decode(text: string) : string option =
+  let decode(text: string) : string option =
     let bytes = ResizeArray<byte>(text.Length)
     let mutable valid = true
     let mutable index = 0
@@ -858,7 +854,7 @@ module private AgentQuery =
       | Some message -> Error message
       | None -> Ok values
 
-module private AgentHttp =
+module AgentHttp =
   type HttpError = {
     Status: int
     Code: string
@@ -885,13 +881,13 @@ module private AgentHttp =
     ExpectContinue: bool
   }
 
-  let private error status code message = {
+  let error status code message = {
     Status = status
     Code = code
     Message = message
   }
 
-  let private isTokenChar(c: char) =
+  let isTokenChar(c: char) =
     (c >= 'a' && c <= 'z')
     || (c >= 'A' && c <= 'Z')
     || (c >= '0' && c <= '9')
@@ -913,7 +909,7 @@ module private AgentHttp =
        | '~' -> true
        | _ -> false
 
-  let private parseRequestLine
+  let parseRequestLine
     (line: string)
     : Result<string * string * string * string, HttpError> =
     let first = line.IndexOf ' '
@@ -1278,7 +1274,7 @@ module private AgentHttp =
       return Error(error 400 "bad_request" "Could not read the request body.")
   }
 
-  let private reasonPhrase(status: int) =
+  let reasonPhrase(status: int) =
     match status with
     | 200 -> "OK"
     | 202 -> "Accepted"
@@ -1333,17 +1329,13 @@ module private AgentHttp =
     Buffer.BlockCopy(body, 0, response, head.Length, body.Length)
     response
 
-  let private writeFieldNumber
-    (writer: Utf8JsonWriter)
-    (name: string)
-    (value: float)
-    =
+  let writeFieldNumber (writer: Utf8JsonWriter) (name: string) (value: float) =
     writer.WriteNumber(name, value)
 
-  let private unusedWriteFieldNumber = writeFieldNumber
+  let unusedWriteFieldNumber = writeFieldNumber
 
-module private AgentInput =
-  let private bind
+module AgentInput =
+  let bind
     (continuation: 'a -> Result<'b, string>)
     (result: Result<'a, string>)
     : Result<'b, string> =
@@ -1351,7 +1343,7 @@ module private AgentInput =
     | Ok value -> continuation value
     | Error message -> Error message
 
-  let private collect
+  let collect
     (element: JsonElement)
     : Result<Dictionary<string, JsonElement>, string> =
     if element.ValueKind <> JsonValueKind.Object then
@@ -1372,7 +1364,7 @@ module private AgentInput =
       | Some message -> Error message
       | None -> Ok properties
 
-  let private validateFields
+  let validateFields
     (properties: Dictionary<string, JsonElement>)
     (allowed: string list)
     : Result<unit, string> =
@@ -1387,7 +1379,7 @@ module private AgentInput =
     | Some message -> Error message
     | None -> Ok()
 
-  let private getString
+  let getString
     (properties: Dictionary<string, JsonElement>)
     (name: string)
     : Result<string, string> =
@@ -1401,7 +1393,7 @@ module private AgentInput =
       else
         Error $"Field '{name}' must be a string."
 
-  let private finiteNumber (name: string) (element: JsonElement) =
+  let finiteNumber (name: string) (element: JsonElement) =
     if element.ValueKind <> JsonValueKind.Number then
       Error $"Field '{name}' must be a number."
     else
@@ -1417,7 +1409,7 @@ module private AgentInput =
       else
         Error $"Field '{name}' must be a finite number."
 
-  let private coordinateElement (name: string) (element: JsonElement) =
+  let coordinateElement (name: string) (element: JsonElement) =
     finiteNumber name element
     |> bind(fun value ->
       if abs value <= 1_000_000f then
@@ -1425,7 +1417,7 @@ module private AgentInput =
       else
         Error $"Field '{name}' is outside the allowed coordinate range.")
 
-  let private requiredCoordinate
+  let requiredCoordinate
     (properties: Dictionary<string, JsonElement>)
     (name: string)
     =
@@ -1433,7 +1425,7 @@ module private AgentInput =
     | false, _ -> Error $"Field '{name}' is required."
     | true, element -> coordinateElement name element
 
-  let private optionalCoordinate
+  let optionalCoordinate
     (properties: Dictionary<string, JsonElement>)
     (name: string)
     =
@@ -1442,7 +1434,7 @@ module private AgentInput =
     | true, element ->
       coordinateElement name element |> bind(fun value -> Ok(ValueSome value))
 
-  let private getSlot(properties: Dictionary<string, JsonElement>) =
+  let getSlot(properties: Dictionary<string, JsonElement>) =
     match properties.TryGetValue "slot" with
     | false, _ -> Error "Field 'slot' is required."
     | true, element ->
@@ -1456,28 +1448,28 @@ module private AgentInput =
         else
           Error "Field 'slot' must be an integer from 0 to 3."
 
-  let private getKey(properties: Dictionary<string, JsonElement>) =
+  let getKey(properties: Dictionary<string, JsonElement>) =
     getString properties "key"
     |> bind(fun name ->
       match KeyCode.tryParse name with
       | ValueSome key -> Ok key
       | ValueNone -> Error $"Unknown key name '{name}'.")
 
-  let private getMouseButton(properties: Dictionary<string, JsonElement>) =
+  let getMouseButton(properties: Dictionary<string, JsonElement>) =
     getString properties "button"
     |> bind(fun name ->
       match MouseButtonCode.tryParse name with
       | ValueSome button -> Ok button
       | ValueNone -> Error $"Unknown mouse button name '{name}'.")
 
-  let private getGamepadButton(properties: Dictionary<string, JsonElement>) =
+  let getGamepadButton(properties: Dictionary<string, JsonElement>) =
     getString properties "button"
     |> bind(fun name ->
       match GamepadButtonCode.tryParse name with
       | ValueSome button -> Ok button
       | ValueNone -> Error $"Unknown gamepad button name '{name}'.")
 
-  let private optionalAnalog
+  let optionalAnalog
     (properties: Dictionary<string, JsonElement>)
     (name: string)
     (minimum: float32)
@@ -1493,7 +1485,7 @@ module private AgentInput =
         else
           Error $"Field '{name}' must be between {minimum} and {maximum}.")
 
-  let private parseOp(element: JsonElement) : Result<InputOverlayOp, string> =
+  let parseOp(element: JsonElement) : Result<InputOverlayOp, string> =
     collect element
     |> bind(fun properties ->
       getString properties "type"
