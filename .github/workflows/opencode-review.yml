@@ -8,35 +8,99 @@ concurrency:
   group: pr-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
 jobs:
   review:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      id-token: write
-      contents: read
-      pull-requests: write
-      issues: read
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - uses: anomalyco/opencode/github@latest
+
+      - name: Build PR context
         env:
-          OPENCODE_PERMISSION: '{ "bash": {  "*": "deny", "gh*": "allow", "gh pr review*": "deny", "dotnet*": "allow" }, "external_directory": { "*": "deny" } }'
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "<!-- opencode-review-context -->"
+            echo "# Pull request #${PR_NUMBER}"
+            gh pr view "$PR_NUMBER" --json title,body,author,baseRefName,headRefName,files,commits
+            echo
+            echo "## Diff"
+            gh pr diff "$PR_NUMBER"
+          } > .pr-context.md
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Run OpenCode review
+        env:
+          GH_REPO: ${{ github.repository }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        with:
-          model: opencode-go/deepseek-v4.1-flash
-          variant: high
-          prompt: |
+          OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"external_directory","resource":"*","effect":"deny"}]}'
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PROMPT: |
             Review this pull request:
             - Ensure AGENTS.md rules are respected
-            - Look out for perf regressions particularly around gc pressure
-            - Whem new code is added make sure performance is accounted for and not a secondary thing
-            - Look out for rendering affecting changes not noted in the PR
-            - Look out for asymetry between backends. E.g. something added to raylib and not monogame and viceversa
-            - When bug fixes are submtted for rendering concerns, make sure both backends are fixed or do not share the same bug
-            - Make sure the docs/ are up to date and generate the corresponding migration if necessary
+            - Look for performance regressions, particularly around GC pressure
+            - When new code is added, make sure performance is accounted for and not treated as a secondary concern
+            - Look for rendering-affecting changes that are not described in the PR
+            - Look for asymmetry between backends, such as a change in raylib but not MonoGame, or vice versa
+            - When bug fixes concern rendering, make sure both backends are fixed or do not share the same bug
+            - Make sure docs/ is up to date and generate the corresponding migration when necessary
 
-            DO NOT MAKE ANY CHANGES LOCALLY, DO NOT CHANGE THE PR DESCRIPTION OR REACTIONS.
-            FOCUS ON THE REVIEW ONLY AND REPORT IN ASD-STE100 SIMPLIFIED TECHNICAL ENGLISH.
+            The pull request metadata and diff are attached. Focus on the review only.
+            DO NOT make local changes. DO NOT change the PR description or reactions.
+            Report findings in ASD-STE100 Simplified Technical English.
+            If there are no findings, say so explicitly.
+        run: |
+          opencode run \
+            --standalone \
+            --model "opencode-go/deepseek-v4.1-flash#high" \
+            --format json \
+            --file .pr-context.md \
+            --title "PR #${PR_NUMBER} review" \
+            "$PROMPT" > review.jsonl
+
+      - name: Extract review text
+        run: |
+          jq -r 'select(.type == "text" and .part.kind == "text") | .part.text' review.jsonl > review.md
+          if [ ! -s review.md ]; then
+            echo "OpenCode returned no review text." >&2
+            exit 1
+          fi
+
+      - name: Post PR comment
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "<!-- opencode-review -->"
+            echo
+            cat review.md
+          } > comment.md
+          comment_id=$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- opencode-review -->"))) | .id' \
+            | head -n 1 || true)
+          if [ -n "$comment_id" ]; then
+            jq -Rs '{body: .}' comment.md | gh api -X PATCH "repos/${GH_REPO}/issues/comments/${comment_id}" --input -
+          else
+            jq -Rs '{body: .}' comment.md | gh api -X POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --input -
+          fi
