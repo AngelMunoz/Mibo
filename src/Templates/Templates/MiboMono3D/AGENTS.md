@@ -9,9 +9,9 @@ and ships **three interchangeable thin clients** sharing one library:
   `MonoGameProgram` (with the content root already configured). References
   `Mibo.MonoGame.Mvu` + `MonoGame.Framework.Native` (the compile-time,
   backend-neutral types).
-- `Content/`: shared MonoGame content pipeline (`Content.mgcb`). Each thin
-  client builds it via `MonoGame.Content.Builder.Task`, so assets land in all
-  clients' output.
+- `Content/`: F# Content Builder project (`MiboMono3D.Content.fsproj`). Each thin
+  client imports `Content/BuildContent.targets` and builds the content into
+  its own output folder, so the same assets are available in all backends.
 - `DesktopGL/`: thin client. Adds `MonoGame.Framework.DesktopGL` (**OpenGL**),
   references `../src/MiboMono3D.fsproj` and the shared content, calls
   `MiboMono3D.create()` and runs `MiboGame`.
@@ -73,12 +73,12 @@ projects. Keep the split:
 
 ## Content pipeline
 
-Assets live under `Content/` and are listed in `Content/Content.mgcb`. Each thin
-client builds that pipeline via `MonoGame.Content.Builder.Task`, so the assets
-land in both clients' output directories and load at runtime through
+Assets live under `Content/`. Add one `content.Include(...)` line for each
+asset in `Content/Builder/Builder.fs`. Each client builds the content into
+its own output directory, and the assets load at runtime through
 `GameContext.getService<IAssets> ctx` (asset names carry no file extension;
-e.g. load `Content/foo.png` as `"foo"`). To edit the pipeline visually, run
-`dotnet tool restore` then `dotnet mgcb-editor`.
+e.g. load `Content/foo.png` as `"foo"`). There are no `.mgcb` files and no
+mgcb tools: edit `Builder.fs` to add or change content.
 
 ## Architecture you must follow: routed sub-systems
 

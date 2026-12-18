@@ -10,9 +10,9 @@ sharing one library:
   builds the `AdaptiveMonoGameProgram` (with the content root already
   configured). References `Mibo.MonoGame.Adaptive` +
   `MonoGame.Framework.Native` (the compile-time, backend-neutral types).
-- `Content/`: shared MonoGame content pipeline (`Content.mgcb`). Each thin
-  client builds it via `MonoGame.Content.Builder.Task`, so assets land in all
-  clients' output.
+- `Content/`: F# Content Builder project (`MiboMono3DAdaptive.Content.fsproj`). Each thin
+  client imports `Content/BuildContent.targets` and builds the content into
+  its own output folder, so the same assets are available in all backends.
 - `DesktopGL/`: thin client. Adds `MonoGame.Framework.DesktopGL` (**OpenGL**),
   references `../src/MiboMono3DAdaptive.fsproj` and the shared content, calls
   `MiboMono3DAdaptive.create()` and runs `AdaptiveMonoGameGame`.
@@ -75,11 +75,11 @@ projects. Keep the split:
 
 ## Content pipeline
 
-Add assets under `Content/` and reference them in `Content/Content.mgcb` (asset
-names have no extension). They build into each client's output directory and
-load at runtime via `GameContext.getService<IAssets> ctx`. You can edit the
-pipeline with `dotnet mgcb-editor` (run `dotnet tool restore` first to install
-it from `dotnet-tools.json`).
+Add assets under `Content/` and add one `content.Include(...)` line for each
+asset in `Content/Builder/Builder.fs` (asset names have no extension). Each
+client builds the content into its own output directory, and the assets load
+at runtime via `GameContext.getService<IAssets> ctx`. There are no `.mgcb`
+files and no mgcb tools: edit `Builder.fs` to add or change content.
 
 ## Architecture you must follow: state, update, frame
 
