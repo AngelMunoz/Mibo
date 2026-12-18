@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SelfContained>false</SelfContained>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <!--
+      Keep the native tools under runtimes/<rid>/native. With
+      UseCurrentRuntimeIdentifier=true the SDK copies assimp.dll to the app
+      root, while AssimpNetter loads it from the deps.json path, so model
+      imports fail with 0x8007007E.
+    -->
+    <UseCurrentRuntimeIdentifier>false</UseCurrentRuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Builder/Builder.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.6" />
+    <PackageReference Include="MonoGame.Framework.Native" Version="3.8.6" PrivateAssets="All" />
+    <PackageReference Include="MonoGame.Library.FreeType" Version="2.13.2.5" />
+    <PackageReference Include="MonoGame.Library.MojoShader" Version="1.0.0.7" />
+    <PackageReference Include="MonoGame.Tool.Basisu" Version="2.0.2.3" />
+    <PackageReference Include="MonoGame.Tool.Crunch" Version="1.0.4.8" />
+    <PackageReference Include="MonoGame.Tool.Dxc" Version="1.9.2607.1" />
+    <PackageReference Include="MonoGame.Tool.FFmpeg" Version="7.0.0.11" />
+    <PackageReference Include="MonoGame.Tool.FFprobe" Version="7.0.0.11" />
+    <PackageReference Include="AssimpNetter" Version="6.0.5.0" ExcludeAssets="native;build" />
+    <PackageReference Include="MonoGame.Library.Assimp" Version="6.0.5.1" />
+  </ItemGroup>
+</Project>

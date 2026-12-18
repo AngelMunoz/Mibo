@@ -1,0 +1,69 @@
+<Project>
+  <!--
+    Shared Content Builder integration for this template.
+
+    The Content folder holds an F# Content Builder project and a small
+    Content/BuildContent.targets that sets ContentBuilderProject and imports
+    this file. Every game client imports that wrapper. The builder writes to
+    the client's own output and intermediate folders, so the clients can
+    build in parallel.
+
+    The source assets are the Content folder. A client can override
+    ContentSourceDirectory before importing its wrapper if needed.
+  -->
+  <PropertyGroup>
+    <ContentSourceDirectory Condition="'$(ContentSourceDirectory)' == ''">$(MSBuildThisFileDirectory)Content</ContentSourceDirectory>
+    <ContentBuilderProject Condition="'$(ContentBuilderProject)' == ''"></ContentBuilderProject>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ContentBuilderProject)' != ''">
+    <!-- Build the content project once as a dependency, before any client
+         starts it. The target below only asks for its output path, so a
+         running content builder executable is never overwritten. -->
+    <ProjectReference Include="$(ContentBuilderProject)" ReferenceOutputAssembly="false" PrivateAssets="all" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(ContentSourceDirectory)\**\*" Exclude="$(ContentSourceDirectory)\bin\**\*;$(ContentSourceDirectory)\obj\**\*" />
+  </ItemGroup>
+
+  <Target Name="GetContentBuilderPath" DependsOnTargets="ResolveProjectReferences" Condition="'$(ContentBuilderProject)' != ''">
+    <MSBuild Projects="$(ContentBuilderProject)" Targets="GetTargetPath" RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers">
+      <Output TaskParameter="TargetOutputs" ItemName="_ContentBuilderAssembly" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="BuildContent" BeforeTargets="BeforeCompile" DependsOnTargets="GetContentBuilderPath">
+    <Error Text="ContentBuilderProject is not set. Import the template's Content/BuildContent.targets." Condition="'$(ContentBuilderProject)' == ''" />
+    <Error Text="The content builder project did not return a target path: $(ContentBuilderProject)" Condition="'@(_ContentBuilderAssembly)' == ''" />
+    <PropertyGroup>
+      <ContentOutput>$([MSBuild]::NormalizePath('$(ProjectDir)', '$(OutputPath)').TrimEnd('\/'))</ContentOutput>
+      <ContentTemp>$([MSBuild]::NormalizePath('$(ProjectDir)', '$(IntermediateOutputPath)').TrimEnd('\/'))</ContentTemp>
+      <ContentArgs>build -p $(MonoGamePlatform) -s "$(ContentSourceDirectory)" -o "$(ContentOutput)" -i "$(ContentTemp)"</ContentArgs>
+      <ContentCommand>@(_ContentBuilderAssembly->'%(RootDir)%(Directory)%(Filename)')</ContentCommand>
+    </PropertyGroup>
+    <Exec Command="&quot;$(ContentCommand)&quot; $(ContentArgs)" WorkingDirectory="$(MSBuildThisFileDirectory)" CustomErrorRegularExpression="\[E\] .+" CustomWarningRegularExpression="\[W\] .+" />
+  </Target>
+
+  <Target Name="AddGeneratedContentAssets" AfterTargets="BuildContent">
+    <ItemGroup>
+      <GeneratedAsset Include="$([MSBuild]::NormalizePath('$(ProjectDir)', '$(OutputPath)'))Content\**\*" />
+      <!-- Track the generated files as project outputs so IncrementalClean
+           does not delete them from a stale .mgcb file list. -->
+      <FileWrites Include="@(GeneratedAsset)" />
+
+      <AndroidAsset Include="@(GeneratedAsset)" Condition="'$(MonoGamePlatform)' == 'Android'">
+        <Link>Content\%(GeneratedAsset.RecursiveDir)%(GeneratedAsset.Filename)%(GeneratedAsset.Extension)</Link>
+      </AndroidAsset>
+
+      <BundleResource Include="@(GeneratedAsset)" Condition="'$(MonoGamePlatform)' == 'iOS'">
+        <Link>Content\%(GeneratedAsset.RecursiveDir)%(GeneratedAsset.Filename)%(GeneratedAsset.Extension)</Link>
+      </BundleResource>
+
+      <ContentWithTargetPath Include="@(GeneratedAsset)" Condition="'$(MonoGamePlatform)' != 'Android' And '$(MonoGamePlatform)' != 'iOS'">
+        <TargetPath>Content\%(GeneratedAsset.RecursiveDir)%(GeneratedAsset.Filename)%(GeneratedAsset.Extension)</TargetPath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+</Project>

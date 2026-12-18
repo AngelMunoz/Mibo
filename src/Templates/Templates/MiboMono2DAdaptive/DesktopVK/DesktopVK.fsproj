@@ -19,13 +19,8 @@
     <PackageReference Include="MonoGame.Runtime.Windows.Vulkan" Version="3.8.6" />
     <PackageReference Include="MonoGame.Runtime.Mac.Vulkan" Version="3.8.6" />
     <PackageReference Include="MonoGame.Runtime.Linux.Vulkan" Version="3.8.6" />
-    <PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.6" />
   </ItemGroup>
 
-  <ItemGroup>
-    <MonoGameContentReference Include="..\Content\Content.mgcb">
-      <Link>Content\Content.mgcb</Link>
-    </MonoGameContentReference>
-  </ItemGroup>
 
+  <Import Project="..\Content\BuildContent.targets" />
 </Project>

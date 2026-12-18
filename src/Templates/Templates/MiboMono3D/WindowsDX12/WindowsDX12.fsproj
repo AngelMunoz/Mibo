@@ -21,13 +21,8 @@
     <ProjectReference Include="..\src\MiboMono3D.fsproj" />
     <PackageReference Include="MonoGame.Framework.Native" Version="3.8.6" />
     <PackageReference Include="MonoGame.Runtime.Windows.DX12" Version="3.8.6" />
-    <PackageReference Include="MonoGame.Content.Builder.Task" Version="3.8.6" />
   </ItemGroup>
 
-  <ItemGroup>
-    <MonoGameContentReference Include="..\Content\Content.mgcb">
-      <Link>Content\Content.mgcb</Link>
-    </MonoGameContentReference>
-  </ItemGroup>
 
+  <Import Project="..\Content\BuildContent.targets" />
 </Project>
