@@ -80,7 +80,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            InputOverlay.create (rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -118,11 +118,9 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     let shotBatch = ResizeArray<ScreenshotWaiter>()
 
     let serverQuit() =
-      match serverOpt with
-      | ValueSome server -> server.QuitRequested
-      | ValueNone -> false
+      serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
-    let writePngFile (path: string) (png: byte[]) =
+    let writePngFile(path: string, png: byte[]) =
       let dir = Path.GetDirectoryName path
 
       if not(String.IsNullOrEmpty dir) then
@@ -131,9 +129,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
       File.WriteAllBytes(path, png)
 
     let profilerSnapshot() =
-      match profilerOpt with
-      | ValueSome profiler -> ValueSome profiler.Snapshot
-      | ValueNone -> ValueNone
+      profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
 
     let drainControls() =
       match serverOpt with
@@ -177,7 +173,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
                 Raylib.GetScreenHeight()
               )
 
-            let runOneStep (elapsed: TimeSpan) (tickAudio: bool) =
+            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
               if agentClock then
                 simTotalTime <- simTotalTime + elapsed
                 frameCount <- frameCount + 1L
@@ -207,14 +203,14 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
               let mutable remaining = request.Frames
 
               while remaining > 0 && not(loop.ShouldQuit || serverQuit()) do
-                runOneStep request.Dt false
+                runOneStep(request.Dt, false)
                 remaining <- remaining - 1
 
               if stepsExecuted = 0 then
                 drawElapsed <- TimeSpan.Zero
 
               paused <- true
-            | ValueNone when not paused -> runOneStep dt true
+            | ValueNone when not paused -> runOneStep(dt, true)
             | ValueNone -> ()
 
             (match profilerOpt with
@@ -259,7 +255,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
                 let png = RaylibDiagnostics.captureScreenshotPng()
 
                 profilerPath
-                |> ValueOption.iter(fun path -> writePngFile path png.Bytes)
+                |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
                 server.CompleteScreenshots(
                   shotBatch,

@@ -97,11 +97,9 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
     )
 
   let serverQuit() =
-    match serverOpt with
-    | ValueSome server -> server.QuitRequested
-    | ValueNone -> false
+    serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
-  let writePngFile (path: string) (png: byte[]) =
+  let writePngFile(path: string, png: byte[]) =
     let dir = Path.GetDirectoryName path
 
     if not(String.IsNullOrEmpty dir) then
@@ -110,9 +108,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
     File.WriteAllBytes(path, png)
 
   let profilerSnapshot() =
-    match profilerOpt with
-    | ValueSome profiler -> ValueSome profiler.Snapshot
-    | ValueNone -> ValueNone
+    profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
 
   let failAgent(message: string) =
     match serverOpt with
@@ -187,7 +183,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            InputOverlay.create (rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -230,7 +226,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
         if activeStep.IsNone || not stepReadyForDraw then
           if not quitting || activeStep.IsSome then
-            let runOneStep (elapsed: TimeSpan) (tickAudio: bool) =
+            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
               inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
 
               if tickAudio then
@@ -249,13 +245,13 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
               let mutable remaining = request.Frames
 
               while remaining > 0 && not(runner.ShouldQuit || serverQuit()) do
-                runOneStep dt false
+                runOneStep(dt, false)
                 remaining <- remaining - 1
 
               paused <- true
               stepReadyForDraw <- true
             | ValueNone when not paused ->
-              runOneStep gameTime.ElapsedGameTime true
+              runOneStep(gameTime.ElapsedGameTime, true)
             | ValueNone -> lastStepDt <- TimeSpan.Zero
 
         if runner.ShouldQuit || serverQuit() then
@@ -295,10 +291,18 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
               ElapsedGameTime = drawElapsed
         }
 
+        let profilerPath =
+          profilerOpt
+          |> ValueOption.bind(fun profiler -> profiler.DrainScreenshot())
+
+        match serverOpt with
+        | ValueSome server -> server.DrainScreenshotWaiters(shotBatch) |> ignore
+        | ValueNone -> ()
+
         let screenshotTargetOpt =
           if
             MonoGameDiagnostics.useRenderTargetScreenshots()
-            && (serverOpt.IsSome || profilerOpt.IsSome)
+            && (shotBatch.Count > 0 || profilerPath.IsSome)
           then
             let target =
               match screenshotTarget with
@@ -353,24 +357,17 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
           match screenshotTargetOpt with
           | ValueSome target ->
             let png = target.CapturePng()
-            writePngFile path png.Bytes
+            writePngFile(path, png.Bytes)
           | ValueNone ->
             MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
 
-        let profilerPath =
-          match profilerOpt with
-          | ValueSome profiler -> profiler.DrainScreenshot()
-          | ValueNone -> ValueNone
-
         match serverOpt with
         | ValueSome server ->
-          let count = server.DrainScreenshotWaiters(shotBatch)
-
-          if count > 0 then
+          if shotBatch.Count > 0 then
             let png = capturePng()
 
             profilerPath
-            |> ValueOption.iter(fun path -> writePngFile path png.Bytes)
+            |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
             server.CompleteScreenshots(
               shotBatch,

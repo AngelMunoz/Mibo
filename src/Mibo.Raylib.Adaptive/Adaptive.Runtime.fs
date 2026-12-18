@@ -89,7 +89,7 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            InputOverlay.create (rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -128,11 +128,9 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
     let shotBatch = ResizeArray<ScreenshotWaiter>()
 
     let serverQuit() =
-      match serverOpt with
-      | ValueSome server -> server.QuitRequested
-      | ValueNone -> false
+      serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
-    let writePngFile (path: string) (png: byte[]) =
+    let writePngFile(path: string, png: byte[]) =
       let dir = Path.GetDirectoryName path
 
       if not(String.IsNullOrEmpty dir) then
@@ -141,9 +139,7 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
       File.WriteAllBytes(path, png)
 
     let profilerSnapshot() =
-      match profilerOpt with
-      | ValueSome profiler -> ValueSome profiler.Snapshot
-      | ValueNone -> ValueNone
+      profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
 
     let drainControls() =
       match serverOpt with
@@ -183,7 +179,7 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
                 Raylib.GetScreenHeight()
               )
 
-            let runOneStep (elapsed: TimeSpan) (tickAudio: bool) =
+            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
               inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
 
               if tickAudio then
@@ -199,11 +195,11 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
               let mutable remaining = request.Frames
 
               while remaining > 0 && not(runner.ShouldQuit || serverQuit()) do
-                runOneStep request.Dt false
+                runOneStep(request.Dt, false)
                 remaining <- remaining - 1
 
               paused <- true
-            | ValueNone when not paused -> runOneStep dt true
+            | ValueNone when not paused -> runOneStep(dt, true)
             | ValueNone -> lastStepDt <- TimeSpan.Zero
 
             let drawElapsed =
@@ -244,7 +240,7 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
                 let png = RaylibDiagnostics.captureScreenshotPng()
 
                 profilerPath
-                |> ValueOption.iter(fun path -> writePngFile path png.Bytes)
+                |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
                 server.CompleteScreenshots(
                   shotBatch,

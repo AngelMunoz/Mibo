@@ -105,11 +105,9 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
     )
 
   let serverQuit() =
-    match serverOpt with
-    | ValueSome server -> server.QuitRequested
-    | ValueNone -> false
+    serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
-  let writePngFile (path: string) (png: byte[]) =
+  let writePngFile(path: string, png: byte[]) =
     let dir = Path.GetDirectoryName path
 
     if not(String.IsNullOrEmpty dir) then
@@ -118,9 +116,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
     File.WriteAllBytes(path, png)
 
   let profilerSnapshot() =
-    match profilerOpt with
-    | ValueSome profiler -> ValueSome profiler.Snapshot
-    | ValueNone -> ValueNone
+    profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
 
   let failAgent(message: string) =
     match serverOpt with
@@ -199,7 +195,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            InputOverlay.create (rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -244,7 +240,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
         if activeStep.IsNone || not stepReadyForDraw then
           if not quitting || activeStep.IsSome then
-            let runOneStep (elapsed: TimeSpan) (tickAudio: bool) =
+            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
               if agentClock then
                 simTotalTime <- simTotalTime + elapsed
                 frameCount <- frameCount + 1L
@@ -274,7 +270,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               let mutable remaining = request.Frames
 
               while remaining > 0 && not(loop.ShouldQuit || serverQuit()) do
-                runOneStep dt false
+                runOneStep(dt, false)
                 remaining <- remaining - 1
 
               if stepsExecuted = 0 then
@@ -283,7 +279,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               paused <- true
               stepReadyForDraw <- true
             | ValueNone when not paused ->
-              runOneStep gameTime.ElapsedGameTime true
+              runOneStep(gameTime.ElapsedGameTime, true)
             | ValueNone -> drawElapsed <- TimeSpan.Zero
 
             (match profilerOpt with
@@ -333,10 +329,18 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               ElapsedGameTime = gameTime.ElapsedGameTime
             }
 
+        let profilerPath =
+          profilerOpt
+          |> ValueOption.bind(fun profiler -> profiler.DrainScreenshot())
+
+        match serverOpt with
+        | ValueSome server -> server.DrainScreenshotWaiters(shotBatch) |> ignore
+        | ValueNone -> ()
+
         let screenshotTargetOpt =
           if
             MonoGameDiagnostics.useRenderTargetScreenshots()
-            && (serverOpt.IsSome || profilerOpt.IsSome)
+            && (shotBatch.Count > 0 || profilerPath.IsSome)
           then
             let target =
               match screenshotTarget with
@@ -391,24 +395,17 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
           match screenshotTargetOpt with
           | ValueSome target ->
             let png = target.CapturePng()
-            writePngFile path png.Bytes
+            writePngFile(path, png.Bytes)
           | ValueNone ->
             MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
 
-        let profilerPath =
-          match profilerOpt with
-          | ValueSome profiler -> profiler.DrainScreenshot()
-          | ValueNone -> ValueNone
-
         match serverOpt with
         | ValueSome server ->
-          let count = server.DrainScreenshotWaiters(shotBatch)
-
-          if count > 0 then
+          if shotBatch.Count > 0 then
             let png = capturePng()
 
             profilerPath
-            |> ValueOption.iter(fun path -> writePngFile path png.Bytes)
+            |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
             server.CompleteScreenshots(
               shotBatch,

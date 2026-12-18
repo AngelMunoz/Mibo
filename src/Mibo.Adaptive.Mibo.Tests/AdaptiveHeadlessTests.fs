@@ -1790,3 +1790,44 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
 
       Expect.equal disposes 1 "Dispose should detach all subscriptions"
   ]
+
+[<Tests>]
+let adaptiveHeadlessInitializationTests =
+  testList "AdaptiveHeadless initialize use case" [
+    testCase "Initialize exposes the first frame before Step and is idempotent"
+    <| fun _ ->
+      let position = CVal.create 7.0f
+      let mutable initRuns = 0
+
+      let program =
+        AdaptiveProgram.mkProgram
+          (fun _ctx ->
+            initRuns <- initRuns + 1
+
+            AdaptiveInit.ofFrameBuilder(fun () -> {
+              Position = AVal.getValue(CVal.value position)
+              Velocity = 0.0f
+            }))
+          (fun _ctx _gameTime -> ())
+
+      use runner = new AdaptiveHeadless<TestFrame>(program)
+
+      runner.Initialize()
+      Expect.equal initRuns 1 "Initialize should run Init once"
+
+      Expect.equal
+        runner.Frame.Position
+        7.0f
+        "Initialize should force the first frame"
+
+      runner.Initialize()
+      Expect.equal initRuns 1 "A repeated Initialize should not run Init again"
+
+      position.Set 11.0f
+      let frame = runner.Step(TimeSpan.FromMilliseconds(16.0))
+
+      Expect.equal
+        frame.Position
+        11.0f
+        "The first Step should advance the initialized frame"
+  ]
