@@ -8,7 +8,7 @@ open Microsoft.Xna.Framework.Graphics
 /// <summary>Screen capture for the MonoGame backends.</summary>
 module MonoGameDiagnostics =
 
-  let private captureScreenshotToStream
+  let captureScreenshotToStream
     (device: GraphicsDevice)
     (stream: Stream)
     : struct (int * int) =
