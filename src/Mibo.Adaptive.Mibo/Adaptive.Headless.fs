@@ -236,10 +236,6 @@ type AdaptiveHeadless<'Frame>
   /// <summary>The last forced frame. Valid after the first <see cref="M:Mibo.Adaptive.AdaptiveHeadless`1.Step"/>.</summary>
   member _.Frame = frame
 
-  /// <summary>
-  /// Builds the graph and attaches subscriptions without running a simulation
-  /// frame. Hosts call this before serving agent requests.
-  /// </summary>
   member _.Initialize() =
     if not bootstrapped then
       ensureInitialized()

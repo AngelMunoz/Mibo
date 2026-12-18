@@ -11,7 +11,7 @@ module MonoGameDiagnostics =
   /// Returns true when the active backend needs the offscreen render-target
   /// path for screenshots.
   /// </summary>
-  val useRenderTargetScreenshots: unit -> bool
+  val internal useRenderTargetScreenshots: unit -> bool
 
   /// <summary>The render target that the active screenshot owns, if any.</summary>
   val internal currentOffscreenTarget: unit -> RenderTarget2D voption
@@ -29,7 +29,7 @@ module MonoGameDiagnostics =
     member EndDrawAndBlit: unit -> unit
 
     /// <summary>Reads the offscreen target and encodes PNG bytes.</summary>
-    member CapturePng: unit -> struct (byte[] * int * int)
+    member CapturePng: unit -> ScreenshotPng
 
     interface IDisposable
 
@@ -55,5 +55,4 @@ module MonoGameDiagnostics =
   /// The readback and the PNG encoding run on the calling thread, so expect
   /// one slow frame per capture.
   /// </remarks>
-  val captureScreenshotPng:
-    device: GraphicsDevice -> struct (byte[] * int * int)
+  val captureScreenshotPng: device: GraphicsDevice -> ScreenshotPng

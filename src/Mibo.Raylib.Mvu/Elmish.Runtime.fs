@@ -80,7 +80,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            new InputOverlay(rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.create (rawInput, startup.Options.MaxPendingInputs)
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -256,17 +256,16 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
               let count = server.DrainScreenshotWaiters(shotBatch)
 
               if count > 0 then
-                let struct (png, width, height) =
-                  RaylibDiagnostics.captureScreenshotPng()
+                let png = RaylibDiagnostics.captureScreenshotPng()
 
                 profilerPath
-                |> ValueOption.iter(fun path -> writePngFile path png)
+                |> ValueOption.iter(fun path -> writePngFile path png.Bytes)
 
                 server.CompleteScreenshots(
                   shotBatch,
-                  png,
-                  width,
-                  height,
+                  png.Bytes,
+                  png.Width,
+                  png.Height,
                   frameCount
                 )
 

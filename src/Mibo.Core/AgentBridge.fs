@@ -18,8 +18,6 @@ open System.Threading.Channels
 open System.Threading.Tasks
 open Mibo.Diagnostics
 open Mibo.Input
-
-/// <summary>Severity of a message from the optional localhost agent bridge.</summary>
 [<Struct>]
 [<RequireQualifiedAccess>]
 type AgentLogLevel =
@@ -27,8 +25,6 @@ type AgentLogLevel =
   | Warning
   | Error
   | Debug
-
-/// <summary>Options for the optional localhost agent bridge.</summary>
 type AgentOptions = {
   Port: int voption
   StartPaused: bool
@@ -38,10 +34,7 @@ type AgentOptions = {
   Verbose: bool
   Log: (AgentLogLevel -> string -> unit) voption
 }
-
-/// <summary>Default values and helpers for agent bridge options.</summary>
 module AgentOptions =
-  /// <summary>Default agent bridge options.</summary>
   let defaults: AgentOptions = {
     Port = ValueNone
     StartPaused = false
@@ -51,17 +44,11 @@ module AgentOptions =
     Verbose = false
     Log = ValueNone
   }
-
-/// <summary>Program-level agent bridge configuration.</summary>
 type AgentConfig = {
   Options: AgentOptions
   RequireFlag: bool
 }
-
-/// <summary>Resolved startup state for the agent bridge.</summary>
 type internal AgentStartup = { Options: AgentOptions; Hidden: bool }
-
-/// <summary>Resolves command-line flags and environment variables for the agent bridge.</summary>
 module internal AgentStartup =
   let truthy(value: string) =
     let trimmed = value.Trim()
@@ -87,8 +74,6 @@ module internal AgentStartup =
           $"Invalid {source} value '{text}'. Use an integer from 0 to 65535."
         )
       )
-
-  /// <summary>Resolves activation from explicit arguments and an environment lookup.</summary>
   let resolveWith
     (args: string[])
     (getEnv: string -> string option)
@@ -195,15 +180,11 @@ module internal AgentStartup =
         }
 
         ValueSome { Options = options; Hidden = hidden }
-
-  /// <summary>Resolves activation from process arguments and environment variables.</summary>
   let resolve(config: AgentConfig voption) : AgentStartup voption =
     resolveWith
       (Environment.GetCommandLineArgs())
       (fun name -> Environment.GetEnvironmentVariable name |> Option.ofObj)
       config
-
-/// <summary>Result of one completed host step request.</summary>
 type internal AgentStepResult = {
   Frame: int64
   StepsExecuted: int
@@ -211,13 +192,9 @@ type internal AgentStepResult = {
   TotalTimeMs: float
   Paused: bool
 }
-
-/// <summary>Completion of a pending step request.</summary>
 type internal AgentStepReply =
   | StepOk of AgentStepResult
   | StepError of string
-
-/// <summary>One pending host step request from <c>POST /step</c>.</summary>
 [<AllowNullLiteral>]
 [<Sealed>]
 type internal StepRequest(id: int64, frames: int, dt: TimeSpan, isAsync: bool) =
@@ -234,14 +211,10 @@ type internal StepRequest(id: int64, frames: int, dt: TimeSpan, isAsync: bool) =
   member _.IsAsync = isAsync
   member _.TryComplete() = Interlocked.Exchange(&claimed, 1) = 0
   member _.Completion = completion
-
-/// <summary>Control messages drained by the game thread.</summary>
 type internal AgentControlMsg =
   | Pause
   | Resume
   | Step of StepRequest
-
-/// <summary>Completion of a pending screenshot request.</summary>
 type internal ScreenshotReply =
   | ScreenshotOk of
     png: byte[] *
@@ -250,8 +223,6 @@ type internal ScreenshotReply =
     frame: int64 *
     path: string voption
   | ScreenshotError of string
-
-/// <summary>One pending screenshot request from <c>GET /screenshot</c>.</summary>
 [<AllowNullLiteral>]
 [<Sealed>]
 type internal ScreenshotWaiter(id: int64, path: string voption, isAsync: bool) =
@@ -352,8 +323,6 @@ module AgentPaths =
       root
     else
       root + string Path.DirectorySeparatorChar
-
-  /// <summary>Validates a simple relative screenshot path and returns its canonical full path.</summary>
   let validate (root: string) (raw: string) : Result<string, string> =
     if String.IsNullOrEmpty raw then
       Error "The screenshot path must not be empty."
@@ -458,8 +427,6 @@ module AgentPaths =
             match componentError with
             | Some message -> Error message
             | None -> Ok full
-
-  /// <summary>Writes PNG bytes to a validated full path through a temporary file in the same directory.</summary>
   let writeAtomic
     (root: string)
     (full: string)
@@ -822,8 +789,6 @@ module AgentQuery =
         Some(Encoding.UTF8.GetString(bytes.ToArray()))
       with _ ->
         None
-
-  /// <summary>Parses a raw query string (without the leading question mark).</summary>
   let parse(rawQuery: string) : Result<Dictionary<string, string>, string> =
     let values = Dictionary<string, string>(StringComparer.Ordinal)
 
@@ -1627,8 +1592,6 @@ module AgentInput =
 // ---------------------------------------------------------------------------
 // AgentServer
 // ---------------------------------------------------------------------------
-
-/// <summary>Authenticated loopback HTTP and SSE server for the Mibo agent bridge.</summary>
 type internal AgentServer
   (
     options: AgentOptions,
@@ -3285,19 +3248,11 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
          ())
 
       log AgentLogLevel.Info "[Mibo.Agent] Stopped"
-
-  /// <summary>The bound loopback port.</summary>
   member _.Port = boundPort
-  /// <summary>The per-run session token.</summary>
   member _.Token = token
-  /// <summary>The base URL for the bound loopback port.</summary>
   member _.BaseUrl = baseUrl
-  /// <summary>The canonical screenshot root for ?path= writes.</summary>
   member _.ScreenshotRoot = screenshotRoot
-  /// <summary>Whether POST /quit set the shutdown flag.</summary>
   member _.QuitRequested = Volatile.Read(&quitRequested) <> 0
-
-  /// <summary>Logs the bootstrap line and starts the accept loop.</summary>
   member _.StartListening() =
     if
       Interlocked.Exchange(&started, 1) = 0 && Volatile.Read(&disposed) = 0
@@ -3307,8 +3262,6 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         $"[Mibo.Agent] Listening on {baseUrl} token={token} (docs: /llms.txt)"
 
       acceptLoop() |> ignore
-
-  /// <summary>Publishes frame statistics for HTTP readers.</summary>
   member _.UpdateStats
     (
       frame: int64,
@@ -3337,8 +3290,6 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       match profiler with
       | ValueSome stats -> Volatile.Write(&latestProfilerBox, box stats)
       | ValueNone -> Volatile.Write(&latestProfilerBox, (null: obj))
-
-  /// <summary>Drains one control message without blocking.</summary>
   member _.TryDequeueControl() : AgentControlMsg voption =
     let mutable message = Unchecked.defaultof<AgentControlMsg>
 
@@ -3347,8 +3298,6 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       ValueSome message
     else
       ValueNone
-
-  /// <summary>Moves pending screenshot waiters into a batch without blocking.</summary>
   member _.DrainScreenshotWaiters(batch: ResizeArray<ScreenshotWaiter>) =
     let mutable count = 0
 
@@ -3361,8 +3310,6 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           count <- count + 1
 
     count
-
-  /// <summary>Completes all waiters in a batch with one captured PNG.</summary>
   member _.CompleteScreenshots
     (
       batch: ResizeArray<ScreenshotWaiter>,
@@ -3372,14 +3319,10 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       frame: int64
     ) =
     completeScreenshotsCore batch png width height frame
-
-  /// <summary>Fails all pending waiters in a batch.</summary>
   member _.FailScreenshots
     (batch: ResizeArray<ScreenshotWaiter>, message: string)
     =
     failScreenshotsCore batch message
-
-  /// <summary>Completes the active step after the final draw.</summary>
   member _.CompleteStep
     (
       request: StepRequest,
@@ -3390,16 +3333,10 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       paused: bool
     ) =
     completeStepCore request frame stepsExecuted shouldQuit totalTime paused
-
-  /// <summary>Fails the active step and releases the step slot.</summary>
   member _.FailStep(request: StepRequest, message: string) =
     failStepCore request message
-
-  /// <summary>Publishes a generic crash event, closes SSE subscribers, and waits at most 250 ms.</summary>
   member _.PublishCrashAndFlush(message: string) =
     publishCrashAndFlushCore message
-
-  /// <summary>Stops the server, fails pending waiters, and logs Stopped.</summary>
   member this.Dispose() = disposeCore()
 
   interface IDisposable with

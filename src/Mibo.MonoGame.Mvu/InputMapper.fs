@@ -4,7 +4,7 @@ open Mibo.Elmish
 
 // The MVU input mapping surface for the MonoGame backend. The runtime-neutral
 // delta-attachment and polling logic lives in Mibo.Core (module
-// InputMapperDeltas); the adaptive counterparts live in Mibo.MonoGame.Adaptive.
+// InputMapper); the adaptive counterparts live in Mibo.MonoGame.Adaptive.
 // All members keep their home in the Mibo.Input.InputMapper module.
 
 module InputMapper =
@@ -21,8 +21,7 @@ module InputMapper =
     let subId = SubId.ofString "Mibo/Input/InputMapper/subscribe"
 
     let subscribeFn(dispatch: Dispatch<'Msg>) =
-      InputMapperDeltas.attachDeltas getMap ctx (fun state ->
-        dispatch(toMsg state))
+      InputMapper.attachDeltas(getMap, ctx, fun state -> dispatch(toMsg state))
 
     Sub.Active(subId, subscribeFn)
 

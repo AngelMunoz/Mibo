@@ -9,36 +9,48 @@ open MonoGame.Framework.Utilities
 /// <summary>Screen capture for the MonoGame backends.</summary>
 module MonoGameDiagnostics =
 
-  let encodeColors
-    (device: GraphicsDevice)
-    (width: int)
-    (height: int)
-    (data: Color[])
-    (stream: Stream)
-    =
-    use texture =
-      new Texture2D(device, width, height, false, SurfaceFormat.Color)
+  type ScreenshotSize = { Width: int; Height: int }
 
-    texture.SetData(data)
-    texture.SaveAsPng(stream, width, height)
+  type ScreenshotEncodeArgs = {
+    Device: GraphicsDevice
+    Width: int
+    Height: int
+    Data: Color[]
+    Stream: Stream
+  }
+
+  let encodeColors (args: ScreenshotEncodeArgs) =
+    use texture =
+      new Texture2D(
+        args.Device,
+        args.Width,
+        args.Height,
+        false,
+        SurfaceFormat.Color
+      )
+
+    texture.SetData(args.Data)
+    texture.SaveAsPng(args.Stream, args.Width, args.Height)
 
   let captureScreenshotToStream
-    (device: GraphicsDevice)
-    (stream: Stream)
-    : struct (int * int) =
+    (device: GraphicsDevice, stream: Stream)
+    : ScreenshotSize =
     let parameters = device.PresentationParameters
     let width = parameters.BackBufferWidth
     let height = parameters.BackBufferHeight
 
     let data = Array.zeroCreate<Color>(width * height)
     device.GetBackBufferData(data)
-    encodeColors device width height data stream
-    struct (width, height)
+    encodeColors {
+      Device = device
+      Width = width
+      Height = height
+      Data = data
+      Stream = stream
+    }
 
-  /// <summary>
-  /// Returns true when the active backend needs the offscreen render-target
-  /// path for screenshots.
-  /// </summary>
+    { Width = width; Height = height }
+
   let useRenderTargetScreenshots() =
     PlatformInfo.GraphicsBackend = GraphicsBackend.Vulkan
 
@@ -46,9 +58,6 @@ module MonoGameDiagnostics =
 
   let internal currentOffscreenTarget() = activeTarget
 
-  /// <summary>
-  /// An offscreen target and full-screen blit for MonoGame Vulkan screenshots.
-  /// </summary>
   type internal OffscreenScreenshot(device: GraphicsDevice) =
     let mutable target: RenderTarget2D voption = ValueNone
     let mutable batch: SpriteBatch voption = ValueNone
@@ -124,8 +133,20 @@ module MonoGameDiagnostics =
         let data = Array.zeroCreate<Color>(width * height)
         value.GetData(data)
         use stream = new MemoryStream()
-        encodeColors device width height data stream
-        struct (stream.ToArray(), width, height)
+
+        encodeColors {
+          Device = device
+          Width = width
+          Height = height
+          Data = data
+          Stream = stream
+        }
+
+        {
+          Bytes = stream.ToArray()
+          Width = width
+          Height = height
+        }
 
     interface IDisposable with
       member _.Dispose() =
@@ -155,21 +176,14 @@ module MonoGameDiagnostics =
       Directory.CreateDirectory(dir) |> ignore
 
     use stream = File.Create(path)
-    captureScreenshotToStream device stream |> ignore
+    captureScreenshotToStream(device, stream) |> ignore
 
-  /// <summary>
-  /// Encodes the back buffer to PNG bytes.
-  /// </summary>
-  /// <param name="device">The graphics device of the running game.</param>
-  /// <returns>The PNG bytes, back-buffer width, and back-buffer height.</returns>
-  /// <remarks>
-  /// Call this at the end of draw, before the framework presents the frame.
-  /// The readback and the PNG encoding run on the calling thread, so expect
-  /// one slow frame per capture.
-  /// </remarks>
-  let captureScreenshotPng
-    (device: GraphicsDevice)
-    : struct (byte[] * int * int) =
+  let captureScreenshotPng(device: GraphicsDevice) : ScreenshotPng =
     use stream = new MemoryStream()
-    let struct (width, height) = captureScreenshotToStream device stream
-    struct (stream.ToArray(), width, height)
+    let size = captureScreenshotToStream(device, stream)
+
+    {
+      Bytes = stream.ToArray()
+      Width = size.Width
+      Height = size.Height
+    }

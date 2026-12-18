@@ -6,124 +6,62 @@ open System.Collections.Generic
 open System.Numerics
 open System.Threading
 
-/// <summary>
-/// One synthetic input operation for <see cref="T:Mibo.Input.InputOverlay"/>.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Operations run in FIFO order on the next <c>Poll</c>. They change only
-/// synthetic state and never change hardware state.
-/// </para>
-/// <para>
-/// Struct union labels must be unique when their payload types differ. Click
-/// coordinates use <c>clickX</c> and <c>clickY</c>. Gamepad button fields use
-/// <c>gamepadButton</c>.
-/// </para>
-/// </remarks>
 [<NoComparison>]
 [<Struct>]
 type internal InputOverlayOp =
-  /// <summary>
-  /// Holds a key. A later hold for the same key cancels its pending tap release.
-  /// </summary>
   | KeyDown of key: KeyCode
-  /// <summary>
-  /// Releases a synthetically held key and cancels its pending tap release.
-  /// </summary>
   | KeyUp of key: KeyCode
-  /// <summary>
-  /// Presses a key that is not synthetically held and releases it on the next
-  /// <c>Poll</c>.
-  /// </summary>
   | KeyTap of key: KeyCode
-  /// <summary>Moves the synthetic mouse position and emits a move delta.</summary>
   | MouseMove of x: float32 * y: float32
-  /// <summary>
-  /// Holds a mouse button. A later hold for the same button cancels its pending
-  /// click release.
-  /// </summary>
   | MouseDown of button: MouseButtonCode
-  /// <summary>
-  /// Releases a synthetically held mouse button and cancels its pending click
-  /// release.
-  /// </summary>
   | MouseUp of button: MouseButtonCode
-  /// <summary>
-  /// Moves to the given coordinates, then presses a mouse button that is not
-  /// synthetically held and releases it on the next <c>Poll</c>.
-  /// </summary>
-  /// <remarks>
-  /// <c>ValueSome</c> sets a coordinate. <c>ValueNone</c> keeps the current
-  /// coordinate. If both are <c>ValueNone</c>, the press uses the current
-  /// synthetic position.
-  /// </remarks>
   | MouseClick of
     button: MouseButtonCode *
     clickX: float32 voption *
     clickY: float32 voption
-  /// <summary>Emits a scroll delta at the current synthetic mouse position.</summary>
   | MouseScroll of deltaX: float32 * deltaY: float32
-  /// <summary>
-  /// Holds a gamepad button in slot 0..3. Other slots are ignored.
-  /// </summary>
   | GamepadDown of slot: int * gamepadButton: GamepadButtonCode
-  /// <summary>
-  /// Releases a gamepad button in slot 0..3. Other slots are ignored.
-  /// </summary>
   | GamepadUp of slot: int * gamepadButton: GamepadButtonCode
-  /// <summary>
-  /// Replaces the synthetic analog state for slot 0..3. Other slots are ignored.
-  /// </summary>
   | GamepadAxis of slot: int * analog: GamepadAnalog
-  /// <summary>
-  /// Releases all synthetic keys, mouse buttons, and gamepad buttons. It also
-  /// zeroes all synthetic analog state and clears pending tap and click releases.
-  /// </summary>
   | ReleaseAll
 
-/// <summary>
-/// Adds a bounded queue of synthetic input operations to an
-/// <see cref="T:Mibo.Input.IInput"/>.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <c>Poll</c> first polls the inner input source. It then applies pending tap
-/// and click releases from the previous poll. Finally, it drains queued
-/// operations in FIFO order. Synthetic deltas use the same observable streams
-/// as hardware deltas. Held queries return the inner held state or the
-/// synthetic held state. Delta streams stay per-source: subscribers can see
-/// hardware and synthetic deltas in the same poll.
-/// </para>
-/// <para>
-/// Synthetic state changes trigger a delta once per changed state. Tap and
-/// click releases occur at the start of the next <c>Poll</c>. Queue reservation
-/// uses a compare-and-swap loop. The game-thread <c>Poll</c> path takes no locks.
-/// </para>
-/// <para>
-/// A poll applies all pending key tap releases as one <c>KeyboardDelta</c> and
-/// all pending mouse click releases as one <c>MouseDelta</c>. <c>ReleaseAll</c>
-/// emits one keyboard delta, one mouse delta, and at most one gamepad delta per
-/// slot. A mouse click with coordinates emits a move delta before its press
-/// delta.
-/// </para>
-/// </remarks>
-type internal InputOverlay(inner: IInput, maxPending: int) =
-  let capacity = max 1 maxPending
+type internal InputOverlay =
+  inherit IInput
+  inherit IDisposable
+  abstract TryEnqueue: ops: InputOverlayOp[] -> bool
+  abstract PendingCount: int
+  abstract MaxPendingInputs: int
 
-  let keyboardDelta = Event<KeyboardDelta>()
-  let mouseDelta = Event<MouseDelta>()
-  let touchDelta = Event<TouchDelta>()
-  let gamepadDelta = Event<GamepadDelta>()
-  let gamepadConnection = Event<GamepadConnection>()
-  let gestureDelta = Event<GestureDelta>()
+type InputOverlayState = {
+  Inner: IInput
+  Capacity: int
+  KeyboardDelta: Event<KeyboardDelta>
+  MouseDelta: Event<MouseDelta>
+  TouchDelta: Event<TouchDelta>
+  GamepadDelta: Event<GamepadDelta>
+  GamepadConnection: Event<GamepadConnection>
+  GestureDelta: Event<GestureDelta>
+  Queue: ConcurrentQueue<InputOverlayOp>
+  Pending: int ref
+  Disposed: int ref
+  Keys: HashSet<KeyCode>
+  MouseButtons: HashSet<MouseButtonCode>
+  GamepadButtons: HashSet<GamepadButtonCode>[]
+  GamepadAnalog: GamepadAnalog[]
+  MousePosition: Vector2 ref
+  PendingKeyReleases: HashSet<KeyCode>
+  PendingMouseReleases: HashSet<MouseButtonCode>
+  Subscriptions: ResizeArray<IDisposable>
+  Gate: obj
+}
 
-  let queue = ConcurrentQueue<InputOverlayOp>()
-  let mutable pendingCount = 0
-  let mutable disposed = 0
+type GamepadChange = {
+  Slot: int
+  Pressed: GamepadButtonCode[]
+  Released: GamepadButtonCode[]
+}
 
-  let keys = HashSet<KeyCode>()
-  let mouseButtons = HashSet<MouseButtonCode>()
-  let gamepadButtons = Array.init 4 (fun _ -> HashSet<GamepadButtonCode>())
+module InputOverlay =
 
   let zeroAnalog: GamepadAnalog = {
     LeftThumbstick = Vector2.Zero
@@ -132,42 +70,26 @@ type internal InputOverlay(inner: IInput, maxPending: int) =
     RightTrigger = 0f
   }
 
-  let gamepadAnalog = Array.create 4 zeroAnalog
-  let mutable mousePosition = Vector2.Zero
-  let pendingKeyReleases = HashSet<KeyCode>()
-  let pendingMouseReleases = HashSet<MouseButtonCode>()
-
   let emptyKeys = Array.empty<KeyCode>
   let emptyMouseButtons = Array.empty<MouseButtonCode>
   let emptyGamepadButtons = Array.empty<GamepadButtonCode>
 
-  let subscriptions: IDisposable[] = [|
-    inner.KeyboardDelta.Subscribe(fun (delta: KeyboardDelta) ->
-      keyboardDelta.Trigger delta)
-    inner.MouseDelta.Subscribe(fun (delta: MouseDelta) ->
-      mouseDelta.Trigger delta)
-    inner.TouchDelta.Subscribe(fun (delta: TouchDelta) ->
-      touchDelta.Trigger delta)
-    inner.GamepadDelta.Subscribe(fun (delta: GamepadDelta) ->
-      gamepadDelta.Trigger delta)
-    inner.GamepadConnection.Subscribe(fun (delta: GamepadConnection) ->
-      gamepadConnection.Trigger delta)
-    inner.GestureDelta.Subscribe(fun (delta: GestureDelta) ->
-      gestureDelta.Trigger delta)
-  |]
-
-  let triggerKeyboard (pressed: KeyCode[]) (released: KeyCode[]) =
-    keyboardDelta.Trigger {
+  let triggerKeyboard
+    (state: InputOverlayState, pressed: KeyCode[], released: KeyCode[])
+    =
+    state.KeyboardDelta.Trigger {
       Pressed = pressed
       Released = released
     }
 
   let triggerMouseButtons
-    (pressed: MouseButtonCode[])
-    (released: MouseButtonCode[])
-    =
-    mouseDelta.Trigger {
-      Position = mousePosition
+    (
+      state: InputOverlayState,
+      pressed: MouseButtonCode[],
+      released: MouseButtonCode[]
+    ) =
+    state.MouseDelta.Trigger {
+      Position = state.MousePosition.contents
       PositionDelta = Vector2.Zero
       Buttons = {
         Pressed = pressed
@@ -177,11 +99,11 @@ type internal InputOverlay(inner: IInput, maxPending: int) =
       ScrollDeltaV = Vector2.Zero
     }
 
-  let moveMouseTo(position: Vector2) =
-    let positionDelta = position - mousePosition
-    mousePosition <- position
+  let moveMouseTo(state: InputOverlayState, position: Vector2) =
+    let positionDelta = position - state.MousePosition.contents
+    state.MousePosition.contents <- position
 
-    mouseDelta.Trigger {
+    state.MouseDelta.Trigger {
       Position = position
       PositionDelta = positionDelta
       Buttons = {
@@ -192,9 +114,11 @@ type internal InputOverlay(inner: IInput, maxPending: int) =
       ScrollDeltaV = Vector2.Zero
     }
 
-  let triggerMouseScroll (deltaX: float32) (deltaY: float32) =
-    mouseDelta.Trigger {
-      Position = mousePosition
+  let triggerMouseScroll
+    (state: InputOverlayState, deltaX: float32, deltaY: float32)
+    =
+    state.MouseDelta.Trigger {
+      Position = state.MousePosition.contents
       PositionDelta = Vector2.Zero
       Buttons = {
         Pressed = emptyMouseButtons
@@ -204,271 +128,385 @@ type internal InputOverlay(inner: IInput, maxPending: int) =
       ScrollDeltaV = Vector2(deltaX, deltaY)
     }
 
-  let triggerGamepad
-    (slot: int)
-    (pressed: GamepadButtonCode[])
-    (released: GamepadButtonCode[])
-    =
-    gamepadDelta.Trigger {
-      PlayerIndex = slot
+  let triggerGamepad(state: InputOverlayState, change: GamepadChange) =
+    state.GamepadDelta.Trigger {
+      PlayerIndex = change.Slot
       Buttons = {
-        Pressed = pressed
-        Released = released
+        Pressed = change.Pressed
+        Released = change.Released
       }
-      Analog = gamepadAnalog[slot]
+      Analog = state.GamepadAnalog[change.Slot]
     }
 
-  let applyPendingReleases() =
-    if pendingKeyReleases.Count > 0 then
-      let released = ResizeArray<KeyCode>(pendingKeyReleases.Count)
+  let applyPendingReleases(state: InputOverlayState) =
+    if state.PendingKeyReleases.Count > 0 then
+      let released = ResizeArray<KeyCode>(state.PendingKeyReleases.Count)
 
-      for key in pendingKeyReleases do
-        if keys.Remove key then
+      for key in state.PendingKeyReleases do
+        if state.Keys.Remove key then
           released.Add key
 
-      pendingKeyReleases.Clear()
+      state.PendingKeyReleases.Clear()
 
       if released.Count > 0 then
-        triggerKeyboard emptyKeys (released.ToArray())
+        triggerKeyboard(state, emptyKeys, released.ToArray())
 
-    if pendingMouseReleases.Count > 0 then
-      let released = ResizeArray<MouseButtonCode>(pendingMouseReleases.Count)
+    if state.PendingMouseReleases.Count > 0 then
+      let released =
+        ResizeArray<MouseButtonCode>(state.PendingMouseReleases.Count)
 
-      for button in pendingMouseReleases do
-        if mouseButtons.Remove button then
+      for button in state.PendingMouseReleases do
+        if state.MouseButtons.Remove button then
           released.Add button
 
-      pendingMouseReleases.Clear()
+      state.PendingMouseReleases.Clear()
 
       if released.Count > 0 then
-        triggerMouseButtons emptyMouseButtons (released.ToArray())
+        triggerMouseButtons(state, emptyMouseButtons, released.ToArray())
 
-  let keyDown key =
-    pendingKeyReleases.Remove key |> ignore
+  let keyDown(state: InputOverlayState, key: KeyCode) =
+    state.PendingKeyReleases.Remove key |> ignore
 
-    if keys.Add key then
-      triggerKeyboard [| key |] emptyKeys
+    if state.Keys.Add key then
+      triggerKeyboard(state, [| key |], emptyKeys)
 
-  let keyTap key =
-    if keys.Add key then
-      pendingKeyReleases.Add key |> ignore
-      triggerKeyboard [| key |] emptyKeys
+  let keyTap(state: InputOverlayState, key: KeyCode) =
+    if state.Keys.Add key then
+      state.PendingKeyReleases.Add key |> ignore
+      triggerKeyboard(state, [| key |], emptyKeys)
 
-  let keyUp key =
-    pendingKeyReleases.Remove key |> ignore
+  let keyUp(state: InputOverlayState, key: KeyCode) =
+    state.PendingKeyReleases.Remove key |> ignore
 
-    if keys.Remove key then
-      triggerKeyboard emptyKeys [| key |]
+    if state.Keys.Remove key then
+      triggerKeyboard(state, emptyKeys, [| key |])
 
-  let mouseDown button =
-    pendingMouseReleases.Remove button |> ignore
+  let mouseDown(state: InputOverlayState, button: MouseButtonCode) =
+    state.PendingMouseReleases.Remove button |> ignore
 
-    if mouseButtons.Add button then
-      triggerMouseButtons [| button |] emptyMouseButtons
+    if state.MouseButtons.Add button then
+      triggerMouseButtons(state, [| button |], emptyMouseButtons)
 
-  let mouseUp button =
-    pendingMouseReleases.Remove button |> ignore
+  let mouseUp(state: InputOverlayState, button: MouseButtonCode) =
+    state.PendingMouseReleases.Remove button |> ignore
 
-    if mouseButtons.Remove button then
-      triggerMouseButtons emptyMouseButtons [| button |]
+    if state.MouseButtons.Remove button then
+      triggerMouseButtons(state, emptyMouseButtons, [| button |])
 
-  let mouseClick button clickX clickY =
+  let mouseClick
+    (
+      state: InputOverlayState,
+      button: MouseButtonCode,
+      coordinates: float32 voption * float32 voption
+    ) =
+    let clickX, clickY = coordinates
+
     match clickX, clickY with
     | ValueNone, ValueNone -> ()
     | _ ->
       let x =
         match clickX with
         | ValueSome value -> value
-        | ValueNone -> mousePosition.X
+        | ValueNone -> state.MousePosition.contents.X
 
       let y =
         match clickY with
         | ValueSome value -> value
-        | ValueNone -> mousePosition.Y
+        | ValueNone -> state.MousePosition.contents.Y
 
-      moveMouseTo(Vector2(x, y))
+      moveMouseTo(state, Vector2(x, y))
 
-    if mouseButtons.Add button then
-      pendingMouseReleases.Add button |> ignore
-      triggerMouseButtons [| button |] emptyMouseButtons
+    if state.MouseButtons.Add button then
+      state.PendingMouseReleases.Add button |> ignore
+      triggerMouseButtons(state, [| button |], emptyMouseButtons)
 
-  let mouseScroll deltaX deltaY = triggerMouseScroll deltaX deltaY
+  let mouseScroll(state: InputOverlayState, deltaX: float32, deltaY: float32) =
+    triggerMouseScroll(state, deltaX, deltaY)
 
-  let gamepadDown slot gamepadButton =
-    if slot >= 0 && slot <= 3 && gamepadButtons[slot].Add gamepadButton then
-      triggerGamepad slot [| gamepadButton |] emptyGamepadButtons
+  let gamepadDown
+    (state: InputOverlayState, slot: int, gamepadButton: GamepadButtonCode)
+    =
+    if
+      slot >= 0 && slot <= 3 && state.GamepadButtons[slot].Add gamepadButton
+    then
+      triggerGamepad(
+        state,
+        {
+          Slot = slot
+          Pressed = [| gamepadButton |]
+          Released = emptyGamepadButtons
+        }
+      )
 
-  let gamepadUp slot gamepadButton =
-    if slot >= 0 && slot <= 3 && gamepadButtons[slot].Remove gamepadButton then
-      triggerGamepad slot emptyGamepadButtons [| gamepadButton |]
+  let gamepadUp
+    (state: InputOverlayState, slot: int, gamepadButton: GamepadButtonCode)
+    =
+    if
+      slot >= 0 && slot <= 3 && state.GamepadButtons[slot].Remove gamepadButton
+    then
+      triggerGamepad(
+        state,
+        {
+          Slot = slot
+          Pressed = emptyGamepadButtons
+          Released = [| gamepadButton |]
+        }
+      )
 
-  let gamepadAxis slot analog =
+  let gamepadAxis(state: InputOverlayState, slot: int, analog: GamepadAnalog) =
     if slot >= 0 && slot <= 3 then
-      gamepadAnalog[slot] <- analog
-      triggerGamepad slot emptyGamepadButtons emptyGamepadButtons
+      state.GamepadAnalog[slot] <- analog
 
-  let releaseAll() =
-    let releasedKeys = if keys.Count > 0 then Seq.toArray keys else emptyKeys
+      triggerGamepad(
+        state,
+        {
+          Slot = slot
+          Pressed = emptyGamepadButtons
+          Released = emptyGamepadButtons
+        }
+      )
+
+  let releaseAll(state: InputOverlayState) =
+    let releasedKeys =
+      if state.Keys.Count > 0 then
+        Seq.toArray state.Keys
+      else
+        emptyKeys
 
     let releasedMouseButtons =
-      if mouseButtons.Count > 0 then
-        Seq.toArray mouseButtons
+      if state.MouseButtons.Count > 0 then
+        Seq.toArray state.MouseButtons
       else
         emptyMouseButtons
 
     let releasedGamepadButtons =
       Array.init 4 (fun slot ->
-        if gamepadButtons[slot].Count > 0 then
-          Seq.toArray gamepadButtons[slot]
+        if state.GamepadButtons[slot].Count > 0 then
+          Seq.toArray state.GamepadButtons[slot]
         else
           emptyGamepadButtons)
 
     let analogChanged =
-      Array.init 4 (fun slot -> gamepadAnalog[slot] <> zeroAnalog)
+      Array.init 4 (fun slot -> state.GamepadAnalog[slot] <> zeroAnalog)
 
-    keys.Clear()
-    mouseButtons.Clear()
-    pendingKeyReleases.Clear()
-    pendingMouseReleases.Clear()
+    state.Keys.Clear()
+    state.MouseButtons.Clear()
+    state.PendingKeyReleases.Clear()
+    state.PendingMouseReleases.Clear()
 
     for slot = 0 to 3 do
-      gamepadButtons[slot].Clear()
-      gamepadAnalog[slot] <- zeroAnalog
+      state.GamepadButtons[slot].Clear()
+      state.GamepadAnalog[slot] <- zeroAnalog
 
     if releasedKeys.Length > 0 then
-      triggerKeyboard emptyKeys releasedKeys
+      triggerKeyboard(state, emptyKeys, releasedKeys)
 
     if releasedMouseButtons.Length > 0 then
-      triggerMouseButtons emptyMouseButtons releasedMouseButtons
+      triggerMouseButtons(state, emptyMouseButtons, releasedMouseButtons)
 
     for slot = 0 to 3 do
       if releasedGamepadButtons[slot].Length > 0 || analogChanged[slot] then
-        triggerGamepad slot emptyGamepadButtons releasedGamepadButtons[slot]
+        triggerGamepad(
+          state,
+          {
+            Slot = slot
+            Pressed = emptyGamepadButtons
+            Released = releasedGamepadButtons[slot]
+          }
+        )
 
-  let applyOp op =
+  let applyOp(state: InputOverlayState, op: InputOverlayOp) =
     match op with
-    | KeyDown key -> keyDown key
-    | KeyUp key -> keyUp key
-    | KeyTap key -> keyTap key
-    | MouseMove(x, y) -> moveMouseTo(Vector2(x, y))
-    | MouseDown button -> mouseDown button
-    | MouseUp button -> mouseUp button
-    | MouseClick(button, clickX, clickY) -> mouseClick button clickX clickY
-    | MouseScroll(deltaX, deltaY) -> mouseScroll deltaX deltaY
-    | GamepadDown(slot, gamepadButton) -> gamepadDown slot gamepadButton
-    | GamepadUp(slot, gamepadButton) -> gamepadUp slot gamepadButton
-    | GamepadAxis(slot, analog) -> gamepadAxis slot analog
-    | ReleaseAll -> releaseAll()
+    | KeyDown key -> keyDown(state, key)
+    | KeyUp key -> keyUp(state, key)
+    | KeyTap key -> keyTap(state, key)
+    | MouseMove(x, y) -> moveMouseTo(state, Vector2(x, y))
+    | MouseDown button -> mouseDown(state, button)
+    | MouseUp button -> mouseUp(state, button)
+    | MouseClick(button, clickX, clickY) ->
+      mouseClick(state, button, (clickX, clickY))
+    | MouseScroll(deltaX, deltaY) -> mouseScroll(state, deltaX, deltaY)
+    | GamepadDown(slot, gamepadButton) ->
+      gamepadDown(state, slot, gamepadButton)
+    | GamepadUp(slot, gamepadButton) -> gamepadUp(state, slot, gamepadButton)
+    | GamepadAxis(slot, analog) -> gamepadAxis(state, slot, analog)
+    | ReleaseAll -> releaseAll state
 
-  let poll() =
-    if Volatile.Read(&disposed) = 0 then
-      inner.Poll()
+  let poll(state: InputOverlayState) =
+    if Volatile.Read(&state.Disposed.contents) = 0 then
+      state.Inner.Poll()
 
-      if Volatile.Read(&disposed) = 0 then
-        applyPendingReleases()
+      if Volatile.Read(&state.Disposed.contents) = 0 then
+        applyPendingReleases state
 
         let mutable op = Unchecked.defaultof<InputOverlayOp>
 
-        while queue.TryDequeue(&op) do
-          Interlocked.Decrement(&pendingCount) |> ignore
-          applyOp op
+        while state.Queue.TryDequeue(&op) do
+          Interlocked.Decrement(&state.Pending.contents) |> ignore
+          applyOp(state, op)
 
-  let dispose() =
-    if Interlocked.Exchange(&disposed, 1) = 0 then
-      for subscription in subscriptions do
-        subscription.Dispose()
+  let dispose(state: InputOverlayState) =
+    if Interlocked.Exchange(&state.Disposed.contents, 1) = 0 then
+      lock state.Gate (fun () ->
+        for subscription in state.Subscriptions do
+          subscription.Dispose()
 
-      queue.Clear()
-      Interlocked.Exchange(&pendingCount, 0) |> ignore
-      keys.Clear()
-      mouseButtons.Clear()
-      pendingKeyReleases.Clear()
-      pendingMouseReleases.Clear()
-      mousePosition <- Vector2.Zero
+        state.Queue.Clear()
+        Interlocked.Exchange(&state.Pending.contents, 0) |> ignore
+        state.Keys.Clear()
+        state.MouseButtons.Clear()
+        state.PendingKeyReleases.Clear()
+        state.PendingMouseReleases.Clear()
+        state.MousePosition.contents <- Vector2.Zero
 
-      for slot = 0 to 3 do
-        gamepadButtons[slot].Clear()
-        gamepadAnalog[slot] <- zeroAnalog
+        for slot = 0 to 3 do
+          state.GamepadButtons[slot].Clear()
+          state.GamepadAnalog[slot] <- zeroAnalog)
 
-  /// <summary>Reserves space and enqueues a batch, or rejects the whole batch.</summary>
-  /// <param name="ops">Operations to enqueue.</param>
-  /// <returns>
-  /// <c>true</c> when all operations were enqueued. <c>false</c> when the batch
-  /// is null, empty, too large for the available space, or the overlay is
-  /// disposed.
-  /// </returns>
-  /// <remarks>
-  /// The reservation is atomic and lock-free. The queue uses FIFO order. A
-  /// failed call changes no queue state.
-  /// </remarks>
-  member _.TryEnqueue(ops: InputOverlayOp[]) : bool =
-    if isNull ops || ops.Length = 0 || Volatile.Read(&disposed) <> 0 then
+  let tryEnqueue(state: InputOverlayState, ops: InputOverlayOp[]) : bool =
+    if isNull ops || ops.Length = 0 then
       false
     else
-      let count = ops.Length
-      let mutable reserved = false
-      let mutable retry = true
+      lock state.Gate (fun () ->
+        if Volatile.Read(&state.Disposed.contents) <> 0 then
+          false
+        else
+          let count = ops.Length
+          let mutable reserved = false
+          let mutable retry = true
 
-      while retry do
-        let current = Volatile.Read(&pendingCount)
+          while retry do
+            let current = Volatile.Read(&state.Pending.contents)
 
-        if count > capacity - current then
-          retry <- false
-        elif
-          Interlocked.CompareExchange(&pendingCount, current + count, current) =
-            current
-        then
-          reserved <- true
-          retry <- false
+            if count > state.Capacity - current then
+              retry <- false
+            elif
+              Interlocked.CompareExchange(
+                &state.Pending.contents,
+                current + count,
+                current
+              )
+                =
+                current
+            then
+              reserved <- true
+              retry <- false
 
-      if reserved then
-        for i = 0 to count - 1 do
-          queue.Enqueue ops[i]
+          if reserved then
+            for i = 0 to count - 1 do
+              state.Queue.Enqueue ops[i]
 
-        true
-      else
-        false
+            true
+          else
+            false)
 
-  /// <summary>
-  /// Number of reserved operations that no <c>Poll</c> has dequeued yet.
-  /// </summary>
-  member _.PendingCount = Volatile.Read(&pendingCount)
+  let pendingCount(state: InputOverlayState) =
+    Volatile.Read(&state.Pending.contents)
 
-  /// <summary>Effective maximum pending operation count after normalization.</summary>
-  member _.MaxPendingInputs = capacity
+  let maxPendingInputs(state: InputOverlayState) = state.Capacity
 
-  /// <summary>
-  /// Disposes inner subscriptions and clears the queue and synthetic state.
-  /// </summary>
-  /// <remarks>
-  /// The method is idempotent. It does not emit release deltas. After disposal,
-  /// <c>Poll</c> does nothing and <c>TryEnqueue</c> returns false.
-  /// </remarks>
-  member this.Dispose() = dispose()
+  let isKeyDown(state: InputOverlayState, key: KeyCode) =
+    state.Inner.IsKeyDown key || state.Keys.Contains key
 
-  interface IInput with
-    member _.Poll() = poll()
-    member _.SetMouseCapture(capture) = inner.SetMouseCapture(capture)
+  let isMouseButtonDown(state: InputOverlayState, button: MouseButtonCode) =
+    state.Inner.IsMouseButtonDown button || state.MouseButtons.Contains button
 
-    member _.IsKeyDown(key) =
-      inner.IsKeyDown(key) || keys.Contains key
+  let isGamepadButtonDown
+    (state: InputOverlayState, player: int, button: GamepadButtonCode)
+    =
+    if player < 0 || player > 3 then
+      false
+    else
+      state.Inner.IsGamepadButtonDown(player, button)
+      || state.GamepadButtons[player].Contains button
 
-    member _.IsMouseButtonDown(button) =
-      inner.IsMouseButtonDown(button) || mouseButtons.Contains button
+  let setMouseCapture(state: InputOverlayState, capture: MouseCapture) =
+    state.Inner.SetMouseCapture capture
 
-    member _.IsGamepadButtonDown(player, button) =
-      if player < 0 || player > 3 then
-        false
-      else
-        inner.IsGamepadButtonDown(player, button)
-        || gamepadButtons[player].Contains button
+  let keyboardDelta(state: InputOverlayState) = state.KeyboardDelta.Publish
+  let mouseDelta(state: InputOverlayState) = state.MouseDelta.Publish
+  let touchDelta(state: InputOverlayState) = state.TouchDelta.Publish
+  let gamepadDelta(state: InputOverlayState) = state.GamepadDelta.Publish
 
-    member _.KeyboardDelta = keyboardDelta.Publish
-    member _.MouseDelta = mouseDelta.Publish
-    member _.TouchDelta = touchDelta.Publish
-    member _.GamepadDelta = gamepadDelta.Publish
-    member _.GamepadConnection = gamepadConnection.Publish
-    member _.GestureDelta = gestureDelta.Publish
+  let gamepadConnection(state: InputOverlayState) =
+    state.GamepadConnection.Publish
 
-  interface IDisposable with
-    member this.Dispose() = this.Dispose()
+  let gestureDelta(state: InputOverlayState) = state.GestureDelta.Publish
+
+  let create(inner: IInput, maxPending: int) : InputOverlay =
+    let capacity = max 1 maxPending
+
+    let state: InputOverlayState = {
+      Inner = inner
+      Capacity = capacity
+      KeyboardDelta = Event<KeyboardDelta>()
+      MouseDelta = Event<MouseDelta>()
+      TouchDelta = Event<TouchDelta>()
+      GamepadDelta = Event<GamepadDelta>()
+      GamepadConnection = Event<GamepadConnection>()
+      GestureDelta = Event<GestureDelta>()
+      Queue = ConcurrentQueue<InputOverlayOp>()
+      Pending = ref 0
+      Disposed = ref 0
+      Keys = HashSet<KeyCode>()
+      MouseButtons = HashSet<MouseButtonCode>()
+      GamepadButtons = Array.init 4 (fun _ -> HashSet<GamepadButtonCode>())
+      GamepadAnalog = Array.create 4 zeroAnalog
+      MousePosition = ref Vector2.Zero
+      PendingKeyReleases = HashSet<KeyCode>()
+      PendingMouseReleases = HashSet<MouseButtonCode>()
+      Subscriptions = ResizeArray<IDisposable>()
+      Gate = obj()
+    }
+
+    state.Subscriptions.Add(
+      inner.KeyboardDelta.Subscribe(fun delta ->
+        state.KeyboardDelta.Trigger delta)
+    )
+
+    state.Subscriptions.Add(
+      inner.MouseDelta.Subscribe(fun delta -> state.MouseDelta.Trigger delta)
+    )
+
+    state.Subscriptions.Add(
+      inner.TouchDelta.Subscribe(fun delta -> state.TouchDelta.Trigger delta)
+    )
+
+    state.Subscriptions.Add(
+      inner.GamepadDelta.Subscribe(fun delta ->
+        state.GamepadDelta.Trigger delta)
+    )
+
+    state.Subscriptions.Add(
+      inner.GamepadConnection.Subscribe(fun delta ->
+        state.GamepadConnection.Trigger delta)
+    )
+
+    state.Subscriptions.Add(
+      inner.GestureDelta.Subscribe(fun delta ->
+        state.GestureDelta.Trigger delta)
+    )
+
+    {
+      new InputOverlay with
+        member _.TryEnqueue ops = tryEnqueue(state, ops)
+        member _.PendingCount = pendingCount state
+        member _.MaxPendingInputs = maxPendingInputs state
+        member _.Poll() = poll state
+        member _.SetMouseCapture capture = setMouseCapture(state, capture)
+        member _.IsKeyDown key = isKeyDown(state, key)
+
+        member _.IsMouseButtonDown button = isMouseButtonDown(state, button)
+
+        member _.IsGamepadButtonDown(player, button) =
+          isGamepadButtonDown(state, player, button)
+
+        member _.KeyboardDelta = keyboardDelta state
+        member _.MouseDelta = mouseDelta state
+        member _.TouchDelta = touchDelta state
+        member _.GamepadDelta = gamepadDelta state
+        member _.GamepadConnection = gamepadConnection state
+        member _.GestureDelta = gestureDelta state
+
+        member _.Dispose() = dispose state
+    }

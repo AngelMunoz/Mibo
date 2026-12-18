@@ -30,7 +30,6 @@ type GameConfig = {
   Resizable: bool
   /// Window presentation mode at startup. Default: <c>Windowed</c>.
   WindowMode: WindowMode
-  /// Start with a hidden window when the backend supports it. Default: false.
   Hidden: bool
 }
 
@@ -77,5 +76,4 @@ module GameConfig =
   /// fullscreen, or exclusive fullscreen).
   let withWindowMode mode config = { config with WindowMode = mode }
 
-  /// Start with a hidden window when the backend supports it.
   let withHidden config = { config with Hidden = true }

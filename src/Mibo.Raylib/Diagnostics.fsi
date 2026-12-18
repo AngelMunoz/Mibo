@@ -26,4 +26,4 @@ module RaylibDiagnostics =
   /// complete. The readback and the PNG encoding run on the calling thread,
   /// so expect one slow frame per capture.
   /// </remarks>
-  val captureScreenshotPng: unit -> struct (byte[] * int * int)
+  val captureScreenshotPng: unit -> ScreenshotPng

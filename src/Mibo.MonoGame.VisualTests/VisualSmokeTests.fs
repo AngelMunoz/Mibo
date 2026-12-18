@@ -39,7 +39,7 @@ let private navyRgba = RgbaColor.rgb 10uy 15uy 30uy
 
 // ── Screenshot decoding ──────────────────────────────────────────
 
-let decodePng (device: GraphicsDevice) (png: byte[]) : CapturedFrame =
+let decodePng(device: GraphicsDevice, png: byte[]) : CapturedFrame =
   use stream = new MemoryStream(png)
   use texture = Texture2D.FromStream(device, stream)
   let pixels = Array.zeroCreate<XnaColor>(texture.Width * texture.Height)
@@ -163,7 +163,7 @@ let private stressColors: (Color * RgbaColor)[] = [|
   (Color.rgb 255uy 128uy 0uy, RgbaColor.rgb 255uy 128uy 0uy)
 |]
 
-/// <summary>All 6 MonoGame visual smoke tests.</summary>
+// All 6 MonoGame visual smoke tests.
 let tests(dispatcher: MainThreadGpuDispatcher<MonoGameGpuContext>) =
   testList "MonoGame visual smoke" [
     // ── Test 1: 2D clear, rects, Y orientation ───────────────────
@@ -555,12 +555,11 @@ let tests(dispatcher: MainThreadGpuDispatcher<MonoGameGpuContext>) =
               renderer.Draw(ctx, (), time)
               MonoGameDiagnostics.captureScreenshot device path
 
-              let struct (bytes, width, height) =
-                MonoGameDiagnostics.captureScreenshotPng device
+              let png = MonoGameDiagnostics.captureScreenshotPng device
 
-              pngBytes <- bytes
-              pngWidth <- width
-              pngHeight <- height)
+              pngBytes <- png.Bytes
+              pngWidth <- png.Width
+              pngHeight <- png.Height)
 
           Expect.isTrue (File.Exists path) $"captureScreenshot wrote %s{path}."
 
@@ -568,7 +567,8 @@ let tests(dispatcher: MainThreadGpuDispatcher<MonoGameGpuContext>) =
 
           let! decodedFile, decodedPng =
             MonoGameHarness.runAsync dispatcher (fun gpu ->
-              decodePng gpu.Device fileBytes, decodePng gpu.Device pngBytes)
+              decodePng(gpu.Device, fileBytes),
+              decodePng(gpu.Device, pngBytes))
 
           Expect.equal
             decodedFile.Width

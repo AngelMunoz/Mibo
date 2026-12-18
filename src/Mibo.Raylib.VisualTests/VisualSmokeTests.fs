@@ -157,7 +157,7 @@ let private stressColors: (Color * RgbaColor)[] = [|
   (Color.rgb 255uy 128uy 0uy, RgbaColor.rgb 255uy 128uy 0uy)
 |]
 
-/// <summary>All 6 raylib visual smoke tests.</summary>
+// All 6 raylib visual smoke tests.
 let tests(dispatcher: MainThreadGpuDispatcher<RaylibGpuContext>) =
   testList "Raylib visual smoke" [
     // ── Test 1: 2D clear, rects, Y orientation ───────────────────
@@ -524,12 +524,11 @@ let tests(dispatcher: MainThreadGpuDispatcher<RaylibGpuContext>) =
 
               // Capture before any other flush. Only the capture's own
               // DrawRenderBatchActive call can make the queued rects visible.
-              let struct (bytes, width, height) =
-                RaylibDiagnostics.captureScreenshotPng()
+              let png = RaylibDiagnostics.captureScreenshotPng()
 
-              pngBytes <- bytes
-              pngWidth <- width
-              pngHeight <- height
+              pngBytes <- png.Bytes
+              pngWidth <- png.Width
+              pngHeight <- png.Height
 
               // Cover the file capture API after the PNG flush happened.
               RaylibDiagnostics.captureScreenshot path)

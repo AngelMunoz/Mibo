@@ -199,7 +199,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            new InputOverlay(rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.create (rawInput, startup.Options.MaxPendingInputs)
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -390,8 +390,8 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         let captureToPath(path: string) =
           match screenshotTargetOpt with
           | ValueSome target ->
-            let struct (png, _, _) = target.CapturePng()
-            writePngFile path png
+            let png = target.CapturePng()
+            writePngFile path png.Bytes
           | ValueNone ->
             MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
 
@@ -405,15 +405,16 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
           let count = server.DrainScreenshotWaiters(shotBatch)
 
           if count > 0 then
-            let struct (png, width, height) = capturePng()
+            let png = capturePng()
 
-            profilerPath |> ValueOption.iter(fun path -> writePngFile path png)
+            profilerPath
+            |> ValueOption.iter(fun path -> writePngFile path png.Bytes)
 
             server.CompleteScreenshots(
               shotBatch,
-              png,
-              width,
-              height,
+              png.Bytes,
+              png.Width,
+              png.Height,
               frameCount
             )
 

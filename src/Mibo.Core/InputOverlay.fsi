@@ -1,7 +1,6 @@
 namespace Mibo.Input
 
 open System
-open System.Numerics
 
 /// <summary>
 /// One synthetic input operation for <see cref="T:Mibo.Input.InputOverlay"/>.
@@ -93,8 +92,7 @@ type internal InputOverlayOp =
 /// </para>
 /// <para>
 /// Synthetic state changes trigger a delta once per changed state. Tap and
-/// click releases occur at the start of the next <c>Poll</c>. Queue reservation
-/// uses a compare-and-swap loop. The game-thread <c>Poll</c> path takes no locks.
+/// click releases occur at the start of the next <c>Poll</c>.
 /// </para>
 /// <para>
 /// A poll applies all pending key tap releases as one <c>KeyboardDelta</c> and
@@ -105,12 +103,8 @@ type internal InputOverlayOp =
 /// </para>
 /// </remarks>
 type internal InputOverlay =
-  /// <summary>Creates an overlay over an input source.</summary>
-  /// <param name="inner">The input source to wrap.</param>
-  /// <param name="maxPending">
-  /// Maximum pending operation count. Values less than or equal to zero become 1.
-  /// </param>
-  internal new: inner: IInput * maxPending: int -> InputOverlay
+  inherit IInput
+  inherit IDisposable
 
   /// <summary>Reserves space and enqueues a batch, or rejects the whole batch.</summary>
   /// <param name="ops">Operations to enqueue.</param>
@@ -120,27 +114,23 @@ type internal InputOverlay =
   /// disposed.
   /// </returns>
   /// <remarks>
-  /// The reservation is atomic and lock-free. The queue uses FIFO order. A
-  /// failed call changes no queue state.
+  /// The queue uses FIFO order. A failed call changes no queue state.
   /// </remarks>
-  member internal TryEnqueue: ops: InputOverlayOp[] -> bool
+  abstract TryEnqueue: ops: InputOverlayOp[] -> bool
 
   /// <summary>
   /// Number of reserved operations that no <c>Poll</c> has dequeued yet.
   /// </summary>
-  member internal PendingCount: int
+  abstract PendingCount: int
 
   /// <summary>Effective maximum pending operation count after normalization.</summary>
-  member internal MaxPendingInputs: int
+  abstract MaxPendingInputs: int
 
-  /// <summary>
-  /// Disposes inner subscriptions and clears the queue and synthetic state.
-  /// </summary>
-  /// <remarks>
-  /// The method is idempotent. It does not emit release deltas. After disposal,
-  /// <c>Poll</c> does nothing and <c>TryEnqueue</c> returns false.
-  /// </remarks>
-  member internal Dispose: unit -> unit
-
-  interface IInput
-  interface IDisposable
+/// <summary>Provides a bounded synthetic overlay over an input source.</summary>
+module internal InputOverlay =
+  /// <summary>Creates an overlay over an input source.</summary>
+  /// <param name="inner">The input source to wrap.</param>
+  /// <param name="maxPending">
+  /// Maximum pending operation count. Values less than or equal to zero become 1.
+  /// </param>
+  val create: inner: IInput * maxPending: int -> InputOverlay
