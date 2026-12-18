@@ -41,6 +41,10 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
   let mutable audioServiceOpt: AudioService voption = ValueNone
   let mutable serverOpt: AgentServer voption = ValueNone
   let mutable overlayOpt: InputOverlay voption = ValueNone
+
+  let mutable screenshotTarget: MonoGameDiagnostics.OffscreenScreenshot voption =
+    ValueNone
+
   let mutable paused = false
   let mutable activeStep: StepRequest voption = ValueNone
   let mutable stepReadyForDraw = false
@@ -329,6 +333,28 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               ElapsedGameTime = gameTime.ElapsedGameTime
             }
 
+        let screenshotTargetOpt =
+          if
+            MonoGameDiagnostics.useRenderTargetScreenshots()
+            && (serverOpt.IsSome || profilerOpt.IsSome)
+          then
+            let target =
+              match screenshotTarget with
+              | ValueSome target -> target
+              | ValueNone ->
+                let target =
+                  new MonoGameDiagnostics.OffscreenScreenshot(
+                    this.GraphicsDevice
+                  )
+
+                screenshotTarget <- ValueSome target
+                target
+
+            target.BeginDraw()
+            ValueSome target
+          else
+            ValueNone
+
         (match profilerOpt with
          | ValueSome profiler -> profiler.BeginDraw()
          | ValueNone -> ())
@@ -351,6 +377,24 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
            )
          | _ -> ())
 
+        match screenshotTargetOpt with
+        | ValueSome target -> target.EndDrawAndBlit()
+        | ValueNone -> ()
+
+        let capturePng() =
+          match screenshotTargetOpt with
+          | ValueSome target -> target.CapturePng()
+          | ValueNone ->
+            MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
+
+        let captureToPath(path: string) =
+          match screenshotTargetOpt with
+          | ValueSome target ->
+            let struct (png, _, _) = target.CapturePng()
+            writePngFile path png
+          | ValueNone ->
+            MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
+
         let profilerPath =
           match profilerOpt with
           | ValueSome profiler -> profiler.DrainScreenshot()
@@ -361,8 +405,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
           let count = server.DrainScreenshotWaiters(shotBatch)
 
           if count > 0 then
-            let struct (png, width, height) =
-              MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
+            let struct (png, width, height) = capturePng()
 
             profilerPath |> ValueOption.iter(fun path -> writePngFile path png)
 
@@ -376,13 +419,8 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
             shotBatch.Clear()
           else
-            profilerPath
-            |> ValueOption.iter(fun path ->
-              MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path)
-        | ValueNone ->
-          profilerPath
-          |> ValueOption.iter(fun path ->
-            MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path)
+            profilerPath |> ValueOption.iter captureToPath
+        | ValueNone -> profilerPath |> ValueOption.iter captureToPath
 
         (match serverOpt with
          | ValueSome server ->
@@ -438,6 +476,12 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
       overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
       overlayOpt <- ValueNone
+
+      match screenshotTarget with
+      | ValueSome target ->
+        (target :> IDisposable).Dispose()
+        screenshotTarget <- ValueNone
+      | ValueNone -> ()
 
       for i = 0 to renderers.Count - 1 do
         match renderers[i] with

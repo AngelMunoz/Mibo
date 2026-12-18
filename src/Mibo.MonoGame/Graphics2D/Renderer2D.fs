@@ -5,6 +5,7 @@ open Microsoft.Xna.Framework
 open Microsoft.Xna.Framework.Graphics
 open Mibo.Elmish
 open Mibo.Elmish.Graphics2D.Lighting
+open Mibo.Diagnostics
 
 /// <summary>Configuration for the <see cref="T:Mibo.Elmish.Graphics2D.Renderer2D`1"/></summary>
 [<Struct>]
@@ -50,6 +51,7 @@ module private PostProcessDrain =
     (ctx: GameContext)
     (gd: GraphicsDevice)
     (sceneTarget: RenderTarget2D)
+    (defaultTarget: RenderTarget2D voption)
     (lights: Lighting.LightContext2D voption)
     (camera: Camera2D voption)
     (rtPool: IRenderTargetPool)
@@ -66,7 +68,7 @@ module private PostProcessDrain =
 
       let dst: RenderTarget2D voption =
         if isLast then
-          ValueNone
+          defaultTarget
         else
           ValueSome(rtPool.Acquire(w, h))
 
@@ -830,11 +832,16 @@ module private CommandHandlers =
     pushFrame res &state
     state.Camera <- ValueNone
     state.Shader <- ValueNone
-    gd.SetRenderTarget(null)
 
-    match state.RenderTarget with
-    | ValueSome _ -> state.HasRenderTarget <- false
-    | ValueNone -> ()
+    match MonoGameDiagnostics.currentOffscreenTarget() with
+    | ValueSome target ->
+      state.HasRenderTarget <- true
+      state.RenderTarget <- ValueSome target
+      gd.SetRenderTarget(target)
+    | ValueNone ->
+      state.HasRenderTarget <- false
+      state.RenderTarget <- ValueNone
+      gd.SetRenderTarget(null)
 
     try
       action()
@@ -2130,6 +2137,8 @@ type Renderer2D<'Model>
 
       pb.Begin(initialMatrix)
 
+      let initialTarget = MonoGameDiagnostics.currentOffscreenTarget()
+
       let mutable state: CommandHandlers.RendererState = {
         Camera = _camera
         Viewport = gd.Viewport
@@ -2139,8 +2148,8 @@ type Renderer2D<'Model>
         Blend = BlendMode.NonPremultiplied
         Sampler = SamplerState.LinearClamp
         Shader = ValueNone
-        HasRenderTarget = false
-        RenderTarget = ValueNone
+        HasRenderTarget = initialTarget.IsSome
+        RenderTarget = initialTarget
         LastBatchKind = 0
         WindowWidth = _windowWidth
         WindowHeight = _windowHeight
@@ -2255,6 +2264,7 @@ type Renderer2D<'Model>
             ctx
             gd
             sceneRT
+            initialTarget
             lightCtx
             state.Camera
             pool

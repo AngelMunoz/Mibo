@@ -114,6 +114,12 @@ The profiler screenshot request and agent screenshot requests share one capture.
 
 `async=1` is available for steps and for screenshots with `?path=`. It returns 202 and publishes a completion event on `/events`. Events are best effort. Use the default synchronous calls when the caller must receive the result.
 
+## Vulkan screenshots
+
+On MonoGame Vulkan, agent and profiler screenshots use an offscreen `RenderTarget2D`. The host draws the scene into the target, blits it to the backbuffer, reads it with `GetData`, and encodes the PNG. `Renderer2D` keeps the target across camera, immediate, and post-process passes. DesktopGL and DX12 keep the existing back-buffer readback.
+
+This path is active when the agent or profiler is active. Direct calls to `MonoGameDiagnostics.captureScreenshot` do not use it. The workaround covers `Renderer2D`.
+
 ## Driver lease
 
 Reads and screenshots stay available to every authenticated client. To reserve control writes, call `POST /driver`. The response contains `driverToken` and `ttlSeconds`. Send `X-Driver-Token` on control and input requests while the lease is active. A second writer gets 409 `driver_locked`.
