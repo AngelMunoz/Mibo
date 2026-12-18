@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Removed
+
+- **Core — Breaking:** the deprecated 2D and 3D grid compatibility APIs. This removes `HexGrid`, `HexLayout`/`HexGridSection`, `LayeredGrid2D`/`LayeredLayout`, `LayeredHexGrid`/`LayeredHexLayout`, `CellGrid3D`, `Layout3D`/`GridSection3D`, `HexGrid3D`, `HexLayout3D`/`HexGrid3DSection`, `Grid3DSpatial`, `Hex3DSpatial`, the layered 3D grids (`LayeredGrid3D`, `LayeredLayout3D`, `LayeredHexGrid3D`, `LayeredHexLayout3D`), and the `Platformer`, `TopDown`, `Terrain`, and `Interior` stamp modules. Author hex maps with `CellGrid2D.createHex` and the Flow DSL, author 3D worlds as a 2D grid with per-column height, and keep layered grids in your own dictionary; `BoundingBox` remains.
+- **Core, Raylib 3D, MonoGame 3D — Breaking:** the deprecated 3D grid rendering API: `Draw.renderCellGridInstanced`, `Draw.renderCellGridVolumeInstanced`, `Draw.renderHexGridInstanced`, and `Draw.renderHexGridVolumeInstanced` on Core; `CellGridRenderer3D` and `HexGrid3DRenderer` on both backends; and the `InstancedRenderContext` members `RenderCellGridInstanced`, `RenderCellGridVolumeInstanced`, `RenderHexGridInstanced`, and `RenderHexGridVolumeInstanced` (with their shader and effect overloads). Use `InstancedRenderContext.RenderInstanced` or `RenderWindowInstanced` with a `CellGrid2D` footprint grid, or draw your own instance data.
+- **Raylib, MonoGame — Breaking:** the deprecated pipe-friendly drawing helpers: the `Draw` and `Draw3D` modules on both backends, plus `LightDraw` and `ParticleDraw`. Use the unified `Mibo.Elmish.Graphics.Draw` API; the `LightCommands` and `ParticleCommands` factories remain for direct command construction.
+- **MonoGame 3D — Breaking:** `RenderBuffer3D.AddDrawMesh` and `AddDrawInstanced`. Use `AddDrawMeshSlice` and `AddDrawInstancedSlice`; pass `0, 0` for the vertex and index offsets of self-contained meshes.
+- **Raylib 3D, MonoGame 3D — Breaking:** `LightBuffers.defaults`, the shared mutable light accumulator. Use `LightBuffers.create` (for example, `LightBuffers.create 3 8 4`) to allocate a separate accumulator for each pipeline.
+
 ## [7.0.0] - 2026-10-20
 
 ### Added

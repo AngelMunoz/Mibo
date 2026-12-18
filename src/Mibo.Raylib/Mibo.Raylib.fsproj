@@ -55,8 +55,6 @@
     <Compile Include="Graphics2D/RenderTargetPool.fs" />
     <Compile Include="Graphics2D/Renderer2D.fsi" />
     <Compile Include="Graphics2D/Renderer2D.fs" />
-    <Compile Include="Graphics2D/Draw.fsi" />
-    <Compile Include="Graphics2D/Draw.fs" />
     <Compile Include="Graphics2D/Lighting/GridOccluders.fsi" />
     <Compile Include="Graphics2D/Lighting/GridOccluders.fs" />
     <Compile Include="Graphics2D/Lighting/LightCommands.fsi" />
@@ -81,8 +79,6 @@
     <Compile Include="Graphics3D/RenderPipeline3D.fs" />
     <Compile Include="Graphics3D/Renderer3D.fsi" />
     <Compile Include="Graphics3D/Renderer3D.fs" />
-    <Compile Include="Graphics3D/Draw3D.fsi" />
-    <Compile Include="Graphics3D/Draw3D.fs" />
     <Compile Include="Graphics3D/Pipelines/BlockPlan.fsi" />
     <Compile Include="Graphics3D/Pipelines/BlockPlan.fs" />
     <Compile Include="Graphics3D/Pipelines/ShadowAtlas.fsi" />

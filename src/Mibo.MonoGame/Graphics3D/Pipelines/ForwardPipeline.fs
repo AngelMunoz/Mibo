@@ -314,14 +314,13 @@ type ForwardPipelineBase
   let atlasCfg = defaultArg shadowAtlas ShadowAtlasConfig.defaults
   let biasCfg = defaultArg shadowBias ShadowBiasConfig.defaults
 
-  // LightBuffers.create — LightBuffers.defaults is a shared module-level instance; two
-  // pipelines built from it would alias each other's light accumulators.
+  // Create a separate LightBuffers instance per pipeline: a shared module-level
+  // instance would alias the two pipelines' light accumulators.
   let lights: Pipelines.LightBuffers = Pipelines.LightBuffers.create 3 8 4
 
   // Frame-default light set for multi-camera-block frames: rebuilt in-order by the forward
   // pass each frame (between-block commands accumulate); a block that issues its own light
-  // commands resets the live buffers from this.
-  // LightBuffers.create — LightBuffers.defaults is a shared module-level instance.
+  // commands resets the live buffers from this. Keep it separate from the live buffers.
   let defaultLights: Pipelines.LightBuffers =
     Pipelines.LightBuffers.create 3 8 4
 

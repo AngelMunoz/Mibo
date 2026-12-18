@@ -77,7 +77,6 @@ type VertexInstanceWorld = {
   static member Create: world: Matrix -> VertexInstanceWorld
   interface IVertexType
 
-/// <summary>Static backing field for the lazily-initialized <see cref="T:Microsoft.Xna.Framework.Graphics.VertexDeclaration"/>.</summary>
 /// <summary>
 /// Per-instance vertex data for colored hardware instancing: a 4×4 world matrix packed as four
 /// <see cref="T:Microsoft.Xna.Framework.Vector4"/> rows plus a per-instance color
@@ -116,7 +115,6 @@ type VertexInstanceWorldColor = {
   static member Create: world: Matrix * color: Color -> VertexInstanceWorldColor
   interface IVertexType
 
-/// <summary>Static backing field for the lazily-initialized <see cref="T:Microsoft.Xna.Framework.Graphics.VertexDeclaration"/>.</summary>
 /// <summary>
 /// Per-instance vertex data for skinned hardware instancing: a 4×4 world matrix packed as four
 /// <see cref="T:Microsoft.Xna.Framework.Vector4"/> rows plus the instance's row offset into the
@@ -159,7 +157,6 @@ type VertexInstanceWorldPalette = {
 
   interface IVertexType
 
-/// <summary>Static backing field for the lazily-initialized <see cref="T:Microsoft.Xna.Framework.Graphics.VertexDeclaration"/>.</summary>
 /// <summary>
 /// Per-instance vertex data for colored skinned hardware instancing: a 4×4 world matrix
 /// packed as four <see cref="T:Microsoft.Xna.Framework.Vector4"/> rows, a per-instance color,
@@ -203,7 +200,6 @@ type VertexInstanceWorldPaletteColor = {
 
   interface IVertexType
 
-/// <summary>Static backing field for the lazily-initialized <see cref="T:Microsoft.Xna.Framework.Graphics.VertexDeclaration"/>.</summary>
 /// <summary>
 /// Pre-generated primitive meshes for 3D rendering. The MonoGame analog of raylib's
 /// <c>GenMeshCube</c>/<c>GenMeshSphere</c>/etc. — there is no native generator, so these

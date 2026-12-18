@@ -109,15 +109,6 @@ open Mibo
 /// <summary>SRTP witnesses backing <see cref="T:Mibo.Elmish.Graphics.Draw"/> on the MonoGame 3D buffer.</summary>
 type RenderBuffer3D with
   /// <summary>
-  /// MonoGame's mesh-level draw is the effectless PrimitiveMesh. Draws the whole
-  /// buffer from offset 0 — see <c>AddDrawMeshSlice</c> for shared content-pipeline
-  /// buffers (multi-part models).
-  /// </summary>
-  [<Obsolete("AddDrawMesh draws from buffer offset 0. Use AddDrawMeshSlice to draw a part's slice of shared content-pipeline buffers (vertexOffset/startIndex); procedural meshes pass 0, 0.")>]
-  member inline AddDrawMesh:
-    mesh: PrimitiveMesh * transform: Matrix * material: Material3D -> unit
-
-  /// <summary>
   /// Draws a slice of a mesh within shared content-pipeline vertex/index buffers:
   /// <c>vertexOffset</c> is the part's first vertex (<c>baseVertex</c>) and
   /// <c>startIndex</c> the part's first index. Self-contained buffers pass 0, 0.
@@ -134,19 +125,6 @@ type RenderBuffer3D with
     material: Material3D *
     vertexOffset: int *
     startIndex: int ->
-      unit
-
-  /// <summary>
-  /// Draws many instances of the same mesh, whole buffers from offset 0 — see
-  /// <c>AddDrawInstancedSlice</c> for shared content-pipeline buffers.
-  /// </summary>
-  [<Obsolete("AddDrawInstanced draws from buffer offset 0. Use AddDrawInstancedSlice to draw a part's slice of shared content-pipeline buffers (vertexOffset/startIndex); procedural meshes pass 0, 0.")>]
-  member inline AddDrawInstanced:
-    mesh: PrimitiveMesh *
-    transforms: Matrix array *
-    material: Material3D *
-    instanceCount: int *
-    colors: Microsoft.Xna.Framework.Color array voption ->
       unit
 
   /// <summary>

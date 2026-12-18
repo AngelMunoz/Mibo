@@ -1,7 +1,5 @@
 module Mibo.Raylib.Tests.Graphics3D
 
-#nowarn "44"
-
 open System
 open System.Numerics
 open Expecto
@@ -738,15 +736,8 @@ let renderBuffer3DTests =
         0
         "Fresh buffer has no post-process commands"
 
-      buf
-      |> Draw3D.postProcess(fun (_: PostProcessContext3D) -> ())
-      |> Draw3D.drop
-      |> ignore
-
-      buf
-      |> Draw3D.postProcess(fun (_: PostProcessContext3D) -> ())
-      |> Draw3D.drop
-      |> ignore
+      buf.AddPostProcess(fun (_: PostProcessContext3D) -> ())
+      buf.AddPostProcess(fun (_: PostProcessContext3D) -> ())
 
       buf.Add(Command3D.drawLine3D v3a v3b Color.White)
 
@@ -867,185 +858,6 @@ let renderBuffer3DTests =
       buf.Add(Command3D.drawLine3D v3a v3b Color.White)
       (buf :> IDisposable).Dispose()
       Expect.equal buf.Count 0 "Count should be 0 after dispose"
-    }
-  ]
-
-// ──────────────────────────────────────────────
-// Draw3D DSL Tests
-// ──────────────────────────────────────────────
-
-let draw3DDSLTests =
-  testList "Draw3D DSL" [
-    test "Draw3D functions return the same buffer for chaining" {
-      use buf = new RenderBuffer3D()
-      let returned = buf |> Draw3D.drawLine3D v3a v3b Color.White
-
-      Expect.isTrue
-        (obj.ReferenceEquals(buf, returned))
-        "Draw3D should return the same buffer"
-    }
-
-    test "Draw3D pipeline adds commands in expected order" {
-      use buf = new RenderBuffer3D()
-
-      buf
-      |> Draw3D.drawLine3D v3a v3b Color.Red
-      |> Draw3D.drawBillboard tex v3a v2a Color.Blue
-      |> Draw3D.setShadowOrigin v3b
-      |> Draw3D.drop
-
-      Expect.equal buf.Count 3 "Should have 3 commands"
-
-      match buf.Item 0 with
-      | Command3D.DrawLine3D _ -> ()
-      | _ -> Tests.failtest "First should be DrawLine3D"
-
-      match buf.Item 1 with
-      | Command3D.DrawBillboard bb ->
-        Expect.equal bb.Texture tex "Texture should match"
-        Expect.equal bb.Rotation 0.0f "Rotation should default to 0"
-        Expect.equal bb.Blend BlendMode.Alpha "Blend should default to Alpha"
-      | _ -> Tests.failtest "Second should be DrawBillboard"
-
-      match buf.Item 2 with
-      | Command3D.SetShadowOrigin _ -> ()
-      | _ -> Tests.failtest "Third should be SetShadowOrigin"
-    }
-
-    test
-      "Draw3D.drawBillboardBatch fills null rotations/sourceRects and Alpha blend" {
-      use buf = new RenderBuffer3D()
-
-      buf
-      |> Draw3D.drawBillboardBatch
-        [| tex |]
-        [| v3a |]
-        [| v2a |]
-        [| Color.Red |]
-        1
-      |> ignore
-
-      Expect.equal buf.Count 1 "Should have 1 command"
-
-      match buf.Item 0 with
-      | Command3D.DrawBillboardBatch batch ->
-        Expect.isNull batch.Rotations "Rotations should be null"
-        Expect.isNull batch.SourceRects "SourceRects should be null"
-        Expect.equal batch.Blend BlendMode.Alpha "Blend should be Alpha"
-        Expect.equal batch.Count 1 "Count should match"
-      | _ -> Tests.failtest "Expected DrawBillboardBatch"
-    }
-
-    test "Draw3D.modelWith adds a DrawModelWith(All) command" {
-      use buf = new RenderBuffer3D()
-      let mat = Material3D.colored Color.Green
-      buf |> Draw3D.modelWith model identity mat |> ignore
-
-      Expect.equal buf.Count 1 "Should have 1 command"
-
-      match buf.Item 0 with
-      | Command3D.DrawModelWith(_, _, MaterialOverride.All o) ->
-        Expect.equal o.AlbedoColor Color.Green "Override albedo should match"
-      | _ -> Tests.failtest "Expected DrawModelWith (All)"
-    }
-
-    test "Draw3D.modelWithPerMesh adds a DrawModelWith(PerMesh) command" {
-      use buf = new RenderBuffer3D()
-      let resolver(_mi: int) = Material3D.colored Color.White
-      buf |> Draw3D.modelWithPerMesh model identity resolver |> ignore
-
-      Expect.equal buf.Count 1 "Should have 1 command"
-
-      match buf.Item 0 with
-      | Command3D.DrawModelWith(_, _, MaterialOverride.PerMesh _) -> ()
-      | _ -> Tests.failtest "Expected DrawModelWith (PerMesh)"
-    }
-
-    test "Draw3D.drop returns unit" {
-      use buf = new RenderBuffer3D()
-      let result = Draw3D.drop buf
-      Expect.equal result () "drop should return unit"
-    }
-
-    test "Draw3D camera commands chain correctly" {
-      use buf = new RenderBuffer3D()
-      let cam = Unchecked.defaultof<Camera3D>
-
-      buf
-      |> Draw3D.beginCamera cam
-      |> Draw3D.drawLine3D v3a v3b Color.White
-      |> Draw3D.endCamera
-      |> Draw3D.drop
-
-      Expect.equal buf.Count 3 "Should have 3 commands"
-
-      match buf.Item 0 with
-      | Command3D.BeginCamera _ -> ()
-      | _ -> Tests.failtest "First should be BeginCamera"
-
-      match buf.Item 2 with
-      | Command3D.EndCamera -> ()
-      | _ -> Tests.failtest "Third should be EndCamera"
-    }
-
-    test "Draw3D lighting commands chain correctly" {
-      use buf = new RenderBuffer3D()
-      let ambient = AmbientLight3D.create Mibo.Color.White
-      let dirLight = DirectionalLight3D.create v3a
-      let ptLight = PointLight3D.create(v3b, 50.0f)
-      let spotLight = SpotLight3D.create(v3a, v3b, 100.0f)
-
-      buf
-      |> Draw3D.setAmbientLight ambient
-      |> Draw3D.addDirectionalLight dirLight
-      |> Draw3D.addPointLight ptLight
-      |> Draw3D.addSpotLight spotLight
-      |> Draw3D.enableShadows
-      |> Draw3D.disableShadows
-      |> Draw3D.drop
-
-      Expect.equal buf.Count 6 "Should have 6 commands"
-
-      match buf.Item 0 with
-      | Command3D.SetAmbientLight _ -> ()
-      | _ -> Tests.failtest "First should be SetAmbientLight"
-
-      match buf.Item 1 with
-      | Command3D.AddDirectionalLight _ -> ()
-      | _ -> Tests.failtest "Second should be AddDirectionalLight"
-
-      match buf.Item 2 with
-      | Command3D.AddPointLight _ -> ()
-      | _ -> Tests.failtest "Third should be AddPointLight"
-
-      match buf.Item 3 with
-      | Command3D.AddSpotLight _ -> ()
-      | _ -> Tests.failtest "Fourth should be AddSpotLight"
-
-      match buf.Item 4 with
-      | Command3D.EnableShadows -> ()
-      | _ -> Tests.failtest "Fifth should be EnableShadows"
-
-      match buf.Item 5 with
-      | Command3D.DisableShadows -> ()
-      | _ -> Tests.failtest "Sixth should be DisableShadows"
-    }
-
-    test "Draw3D.postProcess adds a PostProcess command and invokes the action" {
-      use buf = new RenderBuffer3D()
-      let called = ref false
-
-      let action(_: PostProcessContext3D) = called := true
-
-      buf |> Draw3D.postProcess action |> Draw3D.drop |> ignore
-
-      Expect.equal buf.Count 1 "Should have 1 command"
-
-      match buf.Item 0 with
-      | Command3D.PostProcess a ->
-        a Unchecked.defaultof<_>
-        Expect.isTrue !called "action should be invokable"
-      | _ -> Tests.failtest "Should be PostProcess"
     }
   ]
 
@@ -2043,7 +1855,6 @@ let tests =
     material3DTests
     light3DTests
     renderBuffer3DTests
-    draw3DDSLTests
     renderer3DConfigTests
     shadowConfigTests
     shadowAtlasTests

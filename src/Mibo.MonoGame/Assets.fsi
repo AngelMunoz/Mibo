@@ -65,7 +65,7 @@ type IAssets =
   /// a raw model file via Assimp at runtime.
   /// </summary>
   /// <remarks>
-  /// Used for GPU skinning via <c>Draw3D.drawSkinnedMesh</c>. Returns
+  /// Used for GPU skinning via <c>Draw.skinnedMesh</c>. Returns
   /// <c>ValueNone</c> if the model has no bones. Same path rules as
   /// <see cref="M:Mibo.Elmish.IAssets.ModelAnimations"/>.
   /// </remarks>

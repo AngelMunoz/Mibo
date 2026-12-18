@@ -374,7 +374,7 @@ let blockPlanTests =
     }
 
     test "LightBuffers.copyInto copies contents without stale entries" {
-      // LightBuffers.create — LightBuffers.defaults is a shared module-level instance.
+      // Use a fresh LightBuffers instance for this test.
       let source = LightBuffers.create 3 8 4
       source.Ambient <- ValueSome(ambient 0.7f)
       source.DirLights.Add(dir true Vector3.UnitY)

@@ -39,10 +39,6 @@ module LightBuffers =
   val create:
     dirCapacity: int -> pointCapacity: int -> spotCapacity: int -> LightBuffers
 
-  /// <summary>Default-capacity empty accumulator (3 dir / 8 point / 4 spot).</summary>
-  [<System.Obsolete("Shared mutable accumulator: all consumers alias the same buffers. Use LightBuffers.create for per-instance state.")>]
-  val defaults: LightBuffers
-
   /// <summary>Resets all light accumulators to empty.</summary>
   val inline clear: lights: LightBuffers -> unit
   /// <summary>Copies the contents of <paramref name="source"/> into <paramref name="target"/>, replacing whatever target held.</summary>
@@ -91,7 +87,7 @@ type ShadowResult = {
 }
 
 /// <summary>
-/// The scene state passed to a <see cref="M:Mibo.Elmish.Graphics3D.Draw3D.drawImmediate"/> callback: the raw
+/// The scene state passed to a <c>Draw.drawImmediate</c> callback: the raw
 /// graphics device plus everything the pipeline gathered for the current frame (active camera,
 /// lights, the shadow pass output, elapsed time). Use it for fully-custom draws that need both
 /// device control and the scene data — water/refraction, screen-space effects, multi-pass.

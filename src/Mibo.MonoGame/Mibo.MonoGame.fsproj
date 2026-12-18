@@ -94,8 +94,6 @@
     <Compile Include="Graphics3D/Pipelines/PbrShading.fs" />
     <Compile Include="Graphics3D/Pipelines/ForwardPipeline.fsi" />
     <Compile Include="Graphics3D/Pipelines/ForwardPipeline.fs" />
-    <Compile Include="Graphics3D/Draw3D.fsi" />
-    <Compile Include="Graphics3D/Draw3D.fs" />
     <Compile Include="Layout3D/Renderer3D.fsi" />
     <Compile Include="Layout3D/Renderer3D.fs" />
     <Compile Include="Graphics2D/RenderBuffer2D.fsi" />
@@ -106,8 +104,6 @@
     <Compile Include="Graphics2D/RenderTargetPool.fs" />
     <Compile Include="Graphics2D/Renderer2D.fsi" />
     <Compile Include="Graphics2D/Renderer2D.fs" />
-    <Compile Include="Graphics2D/Draw.fsi" />
-    <Compile Include="Graphics2D/Draw.fs" />
     <Compile Include="Graphics2D/Lighting/LightCommands.fsi" />
     <Compile Include="Graphics2D/Lighting/LightCommands.fs" />
     <Compile Include="Graphics2D/Lighting/GridOccluders.fsi" />

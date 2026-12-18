@@ -1,7 +1,5 @@
 module Mibo.MonoGame.Tests.Layout3D
 
-#nowarn "44"
-
 open Expecto
 open System
 open Microsoft.Xna.Framework
@@ -61,13 +59,15 @@ let private ctxFromTriples triples =
   )
 
 let private singleCellGrid value =
-  CellGrid3D.create
-    1
-    1
-    1
-    (System.Numerics.Vector3(1f, 1f, 1f))
-    System.Numerics.Vector3.Zero
-  |> Layout3D.run(fun s -> s |> Layout3D.set 0 0 0 value)
+  let grid =
+    CellGrid2D.create
+      1
+      1
+      (System.Numerics.Vector2(1f, 1f))
+      System.Numerics.Vector2.Zero
+
+  CellGrid2D.set 0 0 value grid
+  grid
 
 let private partFor
   (vertexOffset: int, startIndex: int, bone: Matrix)
@@ -111,14 +111,14 @@ let private scanSpans(grid: CellGrid2D<int>) : Occupancy =
 
 [<Tests>]
 let tests =
-  testList "Layout3D InstancedRenderer3D (MonoGame)" [
+  testList "InstancedRenderer3D (MonoGame)" [
     testCase "renderInstanced emits one draw per sub-mesh, no effect scope"
     <| fun _ ->
       use buf = new RenderBuffer3D()
       let ctx = ctxFromPairs 2
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstanced ctx grid buf
+      ctx.RenderInstanced(buf, grid)
 
       Expect.equal buf.Count 2 "two sub-meshes → two draws"
       Expect.equal (cmdSequence buf) [| "draw"; "draw" |] "no effect scope"
@@ -129,7 +129,7 @@ let tests =
       let ctx = ctxFromPairs 1
       let grid = singleCellGrid 7
 
-      CellGridRenderer3D.renderInstanced ctx grid buf
+      ctx.RenderInstanced(buf, grid)
 
       Expect.equal buf.Count 1 "single draw"
       Expect.equal (cmdSequence buf) [| "draw" |] "no scope"
@@ -146,7 +146,7 @@ let tests =
       let ctx = ctxFromTriples triples
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstanced ctx grid buf
+      ctx.RenderInstanced(buf, grid)
 
       Expect.equal buf.Count 4 "begin+draw+end, then draw"
 
@@ -161,11 +161,7 @@ let tests =
       let ctx = ctxFromPairs 1
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstancedWithEffect
-        ctx
-        grid
-        (fun _ -> ValueSome(dummyEffect()))
-        buf
+      ctx.RenderInstancedWithEffect(buf, grid, fun _ -> ValueSome(dummyEffect()))
 
       Expect.equal buf.Count 3 "begin + draw + end"
       Expect.equal (cmdSequence buf) [| "begin"; "draw"; "end" |] "key scope"
@@ -176,11 +172,7 @@ let tests =
       let ctx = ctxFromPairs 1
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstancedWithEffect
-        ctx
-        grid
-        (fun _ -> ValueNone)
-        buf
+      ctx.RenderInstancedWithEffect(buf, grid, fun _ -> ValueNone)
 
       Expect.equal buf.Count 1 "draw only"
       Expect.equal (cmdSequence buf) [| "draw" |] "no scope"
@@ -198,7 +190,7 @@ let tests =
       let ctx = ctxFromParts parts
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstanced ctx grid buf
+      ctx.RenderInstanced(buf, grid)
 
       Expect.equal buf.Count 2 "two parts → two draws"
 
@@ -238,11 +230,7 @@ let tests =
       let ctx = ctxFromParts parts
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstancedWithEffect
-        ctx
-        grid
-        (fun _ -> ValueSome(dummyEffect()))
-        buf
+      ctx.RenderInstancedWithEffect(buf, grid, fun _ -> ValueSome(dummyEffect()))
 
       Expect.equal buf.Count 4 "begin + draw + draw + end"
 
@@ -274,7 +262,7 @@ let tests =
       let ctx = ctxFromParts parts
       let grid = singleCellGrid 0
 
-      CellGridRenderer3D.renderInstanced ctx grid buf
+      ctx.RenderInstanced(buf, grid)
 
       Expect.equal
         ctx.SnapshotPool.Count
@@ -298,21 +286,23 @@ let tests =
       // Two cells, two distinct keys → two groups (order not guaranteed by
       // Dictionary, so we assert the multiset of spans, not the sequence).
       let grid =
-        CellGrid3D.create
-          2
-          1
-          1
-          (System.Numerics.Vector3(1f, 1f, 1f))
-          System.Numerics.Vector3.Zero
-        |> Layout3D.run(fun s ->
-          s |> Layout3D.set 0 0 0 0 |> Layout3D.set 1 0 0 1)
+        let g =
+          CellGrid2D.create
+            2
+            1
+            (System.Numerics.Vector2(1f, 1f))
+            System.Numerics.Vector2.Zero
+
+        CellGrid2D.set 0 0 0 g
+        CellGrid2D.set 1 0 1 g
+        g
 
       let shaderForKey k =
         match k with
         | 1 -> ValueSome(dummyEffect())
         | _ -> ValueNone
 
-      CellGridRenderer3D.renderInstancedWithEffect ctx grid shaderForKey buf
+      ctx.RenderInstancedWithEffect(buf, grid, shaderForKey)
 
       Expect.equal buf.Count 4 "2 groups: draw, and begin+draw+end"
       let kinds = cmdSequence buf |> Array.countBy id |> Map.ofArray
@@ -320,36 +310,6 @@ let tests =
       Expect.equal kinds.["begin"] 1 "one begin"
       Expect.equal kinds.["end"] 1 "one end"
       Expect.equal kinds.["draw"] 2 "two draws"
-
-    testCase "fluent Draw.renderCellGridInstanced resolves the witness"
-    <| fun _ ->
-      // SRTP resolution of a witness defined on InstancedRenderContext in
-      // Layout3D/Renderer3D.fs. If this compiles AND runs, it resolves.
-      use buf = new RenderBuffer3D()
-      let ctx = ctxFromPairs 1
-      let grid = singleCellGrid 0
-
-      buf.renderCellGridInstanced(ctx, grid).drop()
-
-      Expect.equal buf.Count 1 "fluent overload emitted one draw"
-      Expect.equal (cmdSequence buf) [| "draw" |] "no scope"
-
-    testCase "fluent Draw.renderCellGridInstanced per-key overload"
-    <| fun _ ->
-      use buf = new RenderBuffer3D()
-      let ctx = ctxFromPairs 1
-      let grid = singleCellGrid 0
-
-      buf
-        .renderCellGridInstanced(ctx, grid, fun _ -> ValueSome(dummyEffect()))
-        .drop()
-
-      Expect.equal buf.Count 3 "begin + draw + end"
-
-      Expect.equal
-        (cmdSequence buf)
-        [| "begin"; "draw"; "end" |]
-        "key scope via fluent"
 
     testCase "CameraBlockCount tracks camera-block commands and resets on Clear"
     <| fun _ ->

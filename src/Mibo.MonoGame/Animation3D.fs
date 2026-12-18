@@ -15,7 +15,7 @@ open Mibo.Elmish
 //     instead of raylib's LoadModelAnimations.
 //   - Animation3DState drops the Model field — MonoGame doesn't mutate model
 //     bones like raylib's UpdateModelAnimation. Instead, computeBonePalette
-//     returns a Matrix[] the caller passes to Draw3D.drawSkinnedMesh.
+//     returns a Matrix[] the caller passes to Draw.skinnedMesh.
 //   - AnimatedMesh + computeBoneMatrices (GPU skinning path) are preserved from
 //     the raylib port.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -79,7 +79,7 @@ type Animation3DClips = {
 /// <remarks>
 /// Each entity that needs independent animation must have its own
 /// <c>Animation3DState</c>. Call <c>computeBonePalette</c> after <c>update</c>
-/// to get the bone matrices for <c>Draw3D.drawSkinnedMesh</c>.
+/// to get the bone matrices for <c>Draw.skinnedMesh</c>.
 /// </remarks>
 [<Struct>]
 type Animation3DState = {
@@ -102,7 +102,7 @@ type Animation3DState = {
 /// Load once from an Assimp <c>Scene</c> via <c>AnimatedMesh.fromScene</c>, then
 /// share across all entities that use the same mesh. Each entity computes its
 /// own bone matrices via <c>AnimatedMesh.computeBoneMatrices</c> and passes
-/// them to <c>Draw3D.drawSkinnedMesh</c>.
+/// them to <c>Draw.skinnedMesh</c>.
 /// </remarks>
 [<Struct>]
 type AnimatedMesh = {
@@ -830,7 +830,7 @@ module Animation3DState =
   /// This is the MonoGame analog of raylib's <c>UpdateModelAnimation</c>. Instead
   /// of mutating the model, it returns a <c>BonePose</c> the caller owns and
   /// shares between the skinned draw (<c>Palette</c>, passed to
-  /// <c>Draw3D.drawSkinnedMesh</c>) and bone queries / attachment draws
+  /// <c>Draw.skinnedMesh</c>) and bone queries / attachment draws
   /// (<c>WorldPoses</c>). Each palette entry is
   /// <c>InverseBindPose[i] * WorldPoses[i]</c> — the standard skinning palette.
   /// When blending, the two clips' bone matrices are linearly interpolated by
@@ -935,7 +935,7 @@ module Animation3DState =
   /// This is the MonoGame analog of raylib's <c>UpdateModelAnimation</c>. Instead
   /// of mutating the model, it returns a <c>BonePose</c> the caller owns and
   /// shares between the skinned draw (<c>Palette</c>, passed to
-  /// <c>Draw3D.drawSkinnedMesh</c>) and bone queries / attachment draws
+  /// <c>Draw.skinnedMesh</c>) and bone queries / attachment draws
   /// (<c>WorldPoses</c>). Each palette entry is
   /// <c>InverseBindPose[i] * WorldPoses[i]</c> — the standard skinning palette.
   /// When blending, the two clips' bone matrices are linearly interpolated by
@@ -1117,7 +1117,7 @@ module AnimatedMesh =
   /// </summary>
   /// <remarks>
   /// This is pure math — does not mutate the model. The result can be passed
-  /// directly to <c>Draw3D.drawSkinnedMesh</c> for GPU skinning. The algorithm
+  /// directly to <c>Draw.skinnedMesh</c> for GPU skinning. The algorithm
   /// matches raylib's <c>UpdateModelAnimation</c>: interpolates keyframes (lerp),
   /// builds TRS matrices (already merged into keyframes), and multiplies by the
   /// inverse bind pose.
@@ -1184,7 +1184,7 @@ module AnimatedMesh =
 // holding a reference to shared immutable data (the Model + skeleton + clip set)
 // and the live playback state. Store one per entity in your Elmish model.
 // Update functions are pure (return a new AnimatedModel); bone computation is
-// deferred to draw time (Draw3D.drawAnimatedModel), so update stays
+// deferred to draw time (Draw.animatedModel), so update stays
 // allocation-free in the common case.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1196,7 +1196,7 @@ module AnimatedMesh =
 /// <remarks>
 /// Store one per entity in your Elmish model. Use the <c>AnimatedModel</c> module
 /// (<c>create</c>/<c>update</c>/<c>play</c>/...) to advance state, and
-/// <c>Draw3D.drawAnimatedModel</c> to draw — the DSL computes the bone palette
+/// <c>Draw.animatedModel</c> to draw — the DSL computes the bone palette
 /// from the state so you never handle a <c>Matrix[]</c> directly.
 /// </remarks>
 [<Struct>]
