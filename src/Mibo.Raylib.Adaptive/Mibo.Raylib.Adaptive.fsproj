@@ -6,8 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Program.fsi" />
     <Compile Include="Program.fs" />
+    <Compile Include="Adaptive.Runtime.fsi" />
     <Compile Include="Adaptive.Runtime.fs" />
+    <Compile Include="InputMapper.fsi" />
     <Compile Include="InputMapper.fs" />
   </ItemGroup>
 

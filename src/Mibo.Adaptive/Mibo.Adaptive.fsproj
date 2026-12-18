@@ -23,19 +23,33 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="Core/JsonConverters.fsi" />
     <Compile Include="Core/JsonConverters.fs" />
+    <Compile Include="Core/Library.fsi" />
     <Compile Include="Core/Library.fs" />
+    <Compile Include="Core/Collections/Shared.fsi" />
     <Compile Include="Core/Collections/Shared.fs" />
+    <Compile Include="Core/Collections/Changeable.fsi" />
     <Compile Include="Core/Collections/Changeable.fs" />
+    <Compile Include="Core/Collections/JsonConverters.fsi" />
     <Compile Include="Core/Collections/JsonConverters.fs" />
+    <Compile Include="Core/Collections/SetNodes.fsi" />
     <Compile Include="Core/Collections/SetNodes.fs" />
+    <Compile Include="Core/Collections/MapNodes.fsi" />
     <Compile Include="Core/Collections/MapNodes.fs" />
+    <Compile Include="Core/Collections/ListNodes.fsi" />
     <Compile Include="Core/Collections/ListNodes.fs" />
+    <Compile Include="Core/Collections/Reductions.fsi" />
     <Compile Include="Core/Collections/Reductions.fs" />
+    <Compile Include="Core/Collections/ElementSetNode.fsi" />
     <Compile Include="Core/Collections/ElementSetNode.fs" />
+    <Compile Include="Core/Collections/ElementMapNode.fsi" />
     <Compile Include="Core/Collections/ElementMapNode.fs" />
+    <Compile Include="Core/Collections/ElementListNode.fsi" />
     <Compile Include="Core/Collections/ElementListNode.fs" />
+    <Compile Include="Core/Collections/ExternalNodes.fsi" />
     <Compile Include="Core/Collections/ExternalNodes.fs" />
+    <Compile Include="Core/Collections/Api.fsi" />
     <Compile Include="Core/Collections/Api.fs" />
   </ItemGroup>
 
