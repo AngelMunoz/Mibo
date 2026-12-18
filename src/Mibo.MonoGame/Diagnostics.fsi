@@ -29,5 +29,4 @@ module MonoGameDiagnostics =
   /// The readback and the PNG encoding run on the calling thread, so expect
   /// one slow frame per capture.
   /// </remarks>
-  val captureScreenshotPng:
-    device: GraphicsDevice -> struct (byte[] * int * int)
+  val captureScreenshotPng: device: GraphicsDevice -> ScreenshotPng

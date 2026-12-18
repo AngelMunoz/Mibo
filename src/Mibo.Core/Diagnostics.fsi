@@ -176,3 +176,13 @@ module Diagnostics =
   /// frame, because it allocates.
   /// </remarks>
   val format: stats: FrameStats -> string
+
+/// <summary>PNG bytes and pixel dimensions of a captured frame.</summary>
+type ScreenshotPng = {
+  /// <summary>The PNG bytes.</summary>
+  Bytes: byte[]
+  /// <summary>The frame width in pixels.</summary>
+  Width: int
+  /// <summary>The frame height in pixels.</summary>
+  Height: int
+}
