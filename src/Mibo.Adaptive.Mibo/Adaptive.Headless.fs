@@ -127,6 +127,7 @@ type AdaptiveHeadless<'Frame>
     Unchecked.defaultof<AdaptiveFrameContext -> amap<SubId, AdaptiveSub>>
   // Guards RunAsync: at most one enumerator may drive the runner at a time.
   let mutable runAsyncActive = 0
+  let mutable bootstrapped = false
 
   /// Create the graph on the current thread and force the first frame.
   /// Runs once: on the first user of the runner (a step or the RunAsync game thread).
@@ -234,6 +235,16 @@ type AdaptiveHeadless<'Frame>
 
   /// <summary>The last forced frame. Valid after the first <see cref="M:Mibo.Adaptive.AdaptiveHeadless`1.Step"/>.</summary>
   member _.Frame = frame
+
+  /// <summary>
+  /// Builds the graph and attaches subscriptions without running a simulation
+  /// frame. Hosts call this before serving agent requests.
+  /// </summary>
+  member _.Initialize() =
+    if not bootstrapped then
+      ensureInitialized()
+      diffSubscriptions()
+      bootstrapped <- true
 
   /// <summary>
   /// Advance the program by one frame and return the forced frame.

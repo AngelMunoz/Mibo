@@ -1,6 +1,7 @@
 namespace Mibo.Elmish
 
 open System
+open System.IO
 open Microsoft.Xna.Framework
 open Microsoft.Xna.Framework.Graphics
 open Mibo.Audio
@@ -18,12 +19,6 @@ open Mibo.Windowing
 // message pump) to the shared ElmishLoop (Mibo.Core). This host is only the
 // I/O shell: window/graphics lifecycle, input polling, rendering dispatch, and
 // the per-frame time mapping.
-//
-// Work ordering each frame (matches ElmishLoop.TickFrame + RaylibGame):
-//   Update: poll input → ElmishLoop.TickFrame (deferred drain → FixedStep →
-//           tick → message pump → subscription diff)
-//   Draw:   iterate renderers in add-order (reversed, since the list is
-//           ::-prepended)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
@@ -31,12 +26,6 @@ open Mibo.Windowing
 /// and drives a shared <see cref="T:Mibo.Elmish.ElmishLoop`2"/> from
 /// <c>Update</c>/<c>Draw</c>.
 /// </summary>
-/// <remarks>
-/// Construct one with a <see cref="T:Mibo.Elmish.Program`2"/> and call
-/// <c>Run()</c>. The host owns the MonoGame window/graphics lifecycle and
-/// delegates message processing to <c>ElmishLoop</c> — it holds no
-/// dispatch/update state of its own.
-/// </remarks>
 type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
   inherit Game()
 
@@ -50,6 +39,20 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
   let mutable inputServiceOpt: IInput voption = ValueNone
   let mutable ctxOpt: GameContext voption = ValueNone
   let mutable audioServiceOpt: AudioService voption = ValueNone
+  let mutable serverOpt: AgentServer voption = ValueNone
+  let mutable overlayOpt: InputOverlay voption = ValueNone
+  let mutable paused = false
+  let mutable activeStep: StepRequest voption = ValueNone
+  let mutable stepReadyForDraw = false
+  let mutable exitAfterDraw = false
+  let mutable frameCount = 0L
+  let mutable simTotalTime = TimeSpan.Zero
+  let mutable stepsExecuted = 0
+  let mutable drawElapsed = TimeSpan.Zero
+  let shotBatch = ResizeArray<ScreenshotWaiter>()
+
+  let startupOpt = AgentStartup.resolve program.Agent
+  let agentClock = startupOpt.IsSome
 
   // Only a profiler supplied with withProfiler is measured. LoadContent
   // registers it.
@@ -58,26 +61,23 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
   // The cumulative GameConfig, resolved once (mirrors RaylibGame applying
   // config before InitWindow).
   let config =
-    List.fold
-      (fun c f -> f c)
-      GameConfig.defaultConfig
-      (List.rev program.Config)
+    let resolved =
+      List.fold
+        (fun c f -> f c)
+        GameConfig.defaultConfig
+        (List.rev program.Config)
+
+    match startupOpt with
+    | ValueSome startup when startup.Hidden -> GameConfig.withHidden resolved
+    | _ -> resolved
 
   // ── Config: apply it in the ctor, before Initialize runs.
   do
     graphics.PreferredBackBufferWidth <- config.Width
     graphics.PreferredBackBufferHeight <- config.Height
 
-    // Resizable + presentation mode, before DeviceConfig callbacks so a game
-    // can still override.
     MonoGameWindow.ApplyConfig(config, this, graphics)
 
-    // Keep backbuffer contents across mid-frame render-target switches. The 3D
-    // pipelines rebind the backbuffer after offscreen passes (shadow atlas, scene
-    // RT for post-processing); on backends that honor DiscardContents at rebind
-    // (DX12-native), everything drawn before the switch — the frame clear, earlier
-    // camera blocks — is wiped. Registered before DeviceConfig callbacks so a game
-    // can still override.
     graphics.PreparingDeviceSettings.AddHandler(fun _ args ->
       args.GraphicsDeviceInformation.PresentationParameters.RenderTargetUsage <-
         RenderTargetUsage.PreserveContents)
@@ -90,13 +90,9 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       this.IsFixedTimeStep <- true
       this.TargetElapsedTime <- TimeSpan.FromSeconds(1.0 / float fps))
 
-    // Apply device-level config callbacks after the Core GameConfig.
-    // These run before Initialize/GraphicsDevice creation, so settings like
-    // GraphicsProfile, vsync, fullscreen, and window policy take effect.
     for configure in List.rev mgProgram.DeviceConfig do
       configure(this, graphics)
 
-  // Constructed after the ctor's ApplyConfig, so it reads the resolved mode.
   let windowService =
     MonoGameWindow(
       graphics,
@@ -104,12 +100,59 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       config.MinHeight |> ValueOption.defaultValue 0
     )
 
+  let serverQuit() =
+    match serverOpt with
+    | ValueSome server -> server.QuitRequested
+    | ValueNone -> false
+
+  let writePngFile (path: string) (png: byte[]) =
+    let dir = Path.GetDirectoryName path
+
+    if not(String.IsNullOrEmpty dir) then
+      Directory.CreateDirectory(dir) |> ignore
+
+    File.WriteAllBytes(path, png)
+
+  let profilerSnapshot() =
+    match profilerOpt with
+    | ValueSome profiler -> ValueSome profiler.Snapshot
+    | ValueNone -> ValueNone
+
+  let failAgent(message: string) =
+    match serverOpt with
+    | ValueSome server ->
+      activeStep
+      |> ValueOption.iter(fun request -> server.FailStep(request, message))
+
+      if shotBatch.Count > 0 then
+        server.FailScreenshots(shotBatch, message)
+        shotBatch.Clear()
+    | ValueNone -> ()
+
+  let drainControls() =
+    match serverOpt with
+    | ValueSome server ->
+      let mutable keepDraining = true
+
+      while keepDraining do
+        match server.TryDequeueControl() with
+        | ValueSome AgentControlMsg.Pause -> paused <- true
+        | ValueSome AgentControlMsg.Resume -> paused <- false
+        | ValueSome(AgentControlMsg.Step request) ->
+          if activeStep.IsNone then
+            paused <- true
+            stepsExecuted <- 0
+            drawElapsed <- TimeSpan.Zero
+            activeStep <- ValueSome request
+            keepDraining <- false
+          else
+            server.FailStep(request, "step_in_progress")
+        | ValueNone -> keepDraining <- false
+    | ValueNone -> ()
+
   // ── Initialize: build renderers (the MG GraphicsDevice exists by now).
   // LoadContent (below) finishes wiring and starts the loop.
   override _.Initialize() =
-    // Reverse to match add-order (the list is ::-prepended, like Config and
-    // ServiceRegistrations). Same rationale as RaylibGame: without this the
-    // last renderer added draws first.
     for f in List.rev program.Renderers do
       renderers.Add(f())
 
@@ -128,21 +171,13 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
     ctxOpt <- ValueSome ctx
 
-    // Register MonoGame handles so user init/update code can resolve them.
     MonoGameGameContext.register this ctx
 
     GameContext.register<IWindow> windowService ctx
 
-    // Register the MonoGame asset service (always, mirroring RaylibGame which
-    // registers IAssets unconditionally). Built over the host's ContentManager.
     let assets = AssetsService.create this.Content
     GameContext.register<IAssets> assets ctx
 
-    // The audio service is registered unconditionally (like IAssets): the
-    // program's bank registrations resolve it, and Tick/Dispose run whether
-    // or not the program ever plays a sound. The same instance goes in under
-    // the portable IAudio key, the MonoGameAudio key (the 3D surface), and
-    // its own type (the bank builders resolve that one).
     let audio = new AudioService(this.Content)
     GameContext.register<IAudio> audio ctx
     GameContext.register<MonoGameAudio> audio ctx
@@ -154,118 +189,261 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       GameContext.register<FrameProfiler> profiler ctx)
 
     if program.HasInput then
-      let inputService = Input.create this
+      let rawInput = Input.create this
+
+      let inputService =
+        match startupOpt with
+        | ValueSome startup ->
+          let overlay =
+            new InputOverlay(rawInput, startup.Options.MaxPendingInputs)
+
+          overlayOpt <- ValueSome overlay
+          overlay :> IInput
+        | ValueNone -> rawInput
+
       GameContext.register<IInput> inputService ctx
       inputServiceOpt <- ValueSome inputService
 
-    // Run backend-specific service registrations (e.g. IInputMapper) before
-    // Init so user init code sees every registered service.
     for register in List.rev program.ServiceRegistrations do
       register ctx
 
-    // Initialize the shared loop (calls program.Init, execCmd, updateSubs).
     loop.Init(ctx)
 
+    match startupOpt with
+    | ValueSome startup ->
+      paused <- startup.Options.StartPaused
+
+      let server =
+        new AgentServer(startup.Options, overlayOpt, "monogame", "mvu")
+
+      server.StartListening()
+      serverOpt <- ValueSome server
+    | ValueNone -> ()
+
   // ── Update: poll hardware input, then advance the shared loop.
-  override _.Update(gameTime: GameTime) =
+  override _.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Update gameTime
 
-    (match profilerOpt with
-     | ValueSome profiler -> profiler.BeginFrame()
-     | ValueNone -> ())
-
-    inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
-
-    // Advance music fades and 3D re-attenuation.
-    audioServiceOpt
-    |> ValueOption.iter(fun audio ->
-      audio.Tick(float32 gameTime.ElapsedGameTime.TotalSeconds))
-
-    match ctxOpt with
-    | ValueSome ctx ->
-      // Track the client area into the backbuffer and the context dims.
-      windowService.SyncBackBuffer(this, ctx)
-
-      loop.TickFrame(
-        gameTime.ElapsedGameTime,
-        {
-          TotalTime = gameTime.TotalGameTime
-          ElapsedGameTime = gameTime.ElapsedGameTime
-        }
-      )
-      |> ignore
-
+    try
       (match profilerOpt with
-       | ValueSome profiler -> profiler.EndUpdate()
+       | ValueSome profiler -> profiler.BeginFrame()
        | ValueNone -> ())
 
-      // The fixed step catch up flag: MonoGame raises it when the game runs
-      // behind its target step.
-      if gameTime.IsRunningSlowly then
-        (match profilerOpt with
-         | ValueSome profiler -> profiler.NoteSlowFrame()
-         | ValueNone -> ())
-    | ValueNone -> ()
+      match ctxOpt with
+      | ValueSome ctx ->
+        windowService.SyncBackBuffer(this, ctx)
 
-    if loop.ShouldQuit then
-      this.Exit()
+        if activeStep.IsNone then
+          drainControls()
 
-  // ── Draw: render in add-order. Mibo.MonoGame ships no default renderers;
-  // users implement IRenderer<'Model> against SpriteBatch/draw calls.
-  override _.Draw(gameTime: GameTime) =
+        let quitting = loop.ShouldQuit || serverQuit()
+
+        if activeStep.IsNone || not stepReadyForDraw then
+          if not quitting || activeStep.IsSome then
+            let runOneStep (elapsed: TimeSpan) (tickAudio: bool) =
+              if agentClock then
+                simTotalTime <- simTotalTime + elapsed
+                frameCount <- frameCount + 1L
+
+              let totalTime =
+                if agentClock then simTotalTime else gameTime.TotalGameTime
+
+              let loopTime = {
+                TotalTime = totalTime
+                ElapsedGameTime = elapsed
+              }
+
+              inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+
+              if tickAudio then
+                audioServiceOpt
+                |> ValueOption.iter(fun audio ->
+                  audio.Tick(float32 elapsed.TotalSeconds))
+
+              loop.TickFrame(elapsed, loopTime) |> ignore
+              drawElapsed <- elapsed
+              stepsExecuted <- stepsExecuted + 1
+
+            match activeStep with
+            | ValueSome request ->
+              let dt = request.Dt
+              let mutable remaining = request.Frames
+
+              while remaining > 0 && not(loop.ShouldQuit || serverQuit()) do
+                runOneStep dt false
+                remaining <- remaining - 1
+
+              if stepsExecuted = 0 then
+                drawElapsed <- TimeSpan.Zero
+
+              paused <- true
+              stepReadyForDraw <- true
+            | ValueNone when not paused ->
+              runOneStep gameTime.ElapsedGameTime true
+            | ValueNone -> drawElapsed <- TimeSpan.Zero
+
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.EndUpdate()
+             | ValueNone -> ())
+
+            if gameTime.IsRunningSlowly then
+              (match profilerOpt with
+               | ValueSome profiler -> profiler.NoteSlowFrame()
+               | ValueNone -> ())
+        else
+          (match profilerOpt with
+           | ValueSome profiler -> profiler.EndUpdate()
+           | ValueNone -> ())
+
+        if loop.ShouldQuit || serverQuit() then
+          if activeStep.IsSome then
+            exitAfterDraw <- true
+          else
+            this.Exit()
+      | ValueNone -> ()
+    with ex ->
+      failAgent(string ex)
+
+      match serverOpt with
+      | ValueSome server -> server.PublishCrashAndFlush(string ex)
+      | ValueNone -> ()
+
+      reraise()
+
+  // ── Draw: render in add-order.
+  override _.Draw(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Draw gameTime
 
-    match ctxOpt with
-    | ValueSome ctx ->
-      let gameTime = {
-        TotalTime = gameTime.TotalGameTime
-        ElapsedGameTime = gameTime.ElapsedGameTime
-      }
+    try
+      match ctxOpt with
+      | ValueSome ctx ->
+        let drawTime =
+          if agentClock then
+            {
+              TotalTime = simTotalTime
+              ElapsedGameTime = drawElapsed
+            }
+          else
+            {
+              TotalTime = gameTime.TotalGameTime
+              ElapsedGameTime = gameTime.ElapsedGameTime
+            }
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.BeginDraw()
-       | ValueNone -> ())
+        (match profilerOpt with
+         | ValueSome profiler -> profiler.BeginDraw()
+         | ValueNone -> ())
 
-      for i = 0 to renderers.Count - 1 do
-        renderers[i].Draw(ctx, loop.Model, gameTime)
+        for i = 0 to renderers.Count - 1 do
+          renderers[i].Draw(ctx, loop.Model, drawTime)
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.EndDraw()
-       | ValueNone -> ())
+        (match profilerOpt with
+         | ValueSome profiler -> profiler.EndDraw()
+         | ValueNone -> ())
 
-      // The graphics counters reset at Present, which the framework runs
-      // after Draw returns, so this read is the frame that just drew.
-      (match profilerOpt with
-       | ValueSome profiler when profiler.Enabled ->
-         let metrics = this.GraphicsDevice.Metrics
+        (match profilerOpt with
+         | ValueSome profiler when profiler.Enabled ->
+           let metrics = this.GraphicsDevice.Metrics
 
-         profiler.PublishGpuMetrics(
-           metrics.DrawCount,
-           metrics.PrimitiveCount,
-           metrics.TextureCount
-         )
-       | _ -> ())
+           profiler.PublishGpuMetrics(
+             metrics.DrawCount,
+             metrics.PrimitiveCount,
+             metrics.TextureCount
+           )
+         | _ -> ())
 
-      // The back buffer still holds the frame here: Present runs after Draw
-      // returns.
-      (match profilerOpt with
-       | ValueSome profiler ->
-         match profiler.DrainScreenshot() with
-         | ValueSome path ->
-           MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
-         | ValueNone -> ()
-       | ValueNone -> ())
-    | ValueNone -> ()
+        let profilerPath =
+          match profilerOpt with
+          | ValueSome profiler -> profiler.DrainScreenshot()
+          | ValueNone -> ValueNone
+
+        match serverOpt with
+        | ValueSome server ->
+          let count = server.DrainScreenshotWaiters(shotBatch)
+
+          if count > 0 then
+            let struct (png, width, height) =
+              MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
+
+            profilerPath |> ValueOption.iter(fun path -> writePngFile path png)
+
+            server.CompleteScreenshots(
+              shotBatch,
+              png,
+              width,
+              height,
+              frameCount
+            )
+
+            shotBatch.Clear()
+          else
+            profilerPath
+            |> ValueOption.iter(fun path ->
+              MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path)
+        | ValueNone ->
+          profilerPath
+          |> ValueOption.iter(fun path ->
+            MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path)
+
+        (match serverOpt with
+         | ValueSome server ->
+           server.UpdateStats(
+             frameCount,
+             simTotalTime,
+             paused,
+             ctx.WindowWidth,
+             ctx.WindowHeight,
+             profilerSnapshot()
+           )
+         | ValueNone -> ())
+
+        match activeStep, serverOpt with
+        | ValueSome request, ValueSome server ->
+          let shouldQuit = loop.ShouldQuit || serverQuit()
+
+          server.CompleteStep(
+            request,
+            frameCount,
+            stepsExecuted,
+            shouldQuit,
+            simTotalTime,
+            paused
+          )
+
+          activeStep <- ValueNone
+          stepReadyForDraw <- false
+        | _ -> ()
+
+        if exitAfterDraw || serverQuit() || loop.ShouldQuit then
+          exitAfterDraw <- false
+          this.Exit()
+      | ValueNone -> ()
+    with ex ->
+      failAgent(string ex)
+
+      match serverOpt with
+      | ValueSome server -> server.PublishCrashAndFlush(string ex)
+      | ValueNone -> ()
+
+      reraise()
 
   override _.Dispose(disposing) =
     if disposing then
+      failAgent "game_exited"
+
+      match serverOpt with
+      | ValueSome server -> server.Dispose()
+      | ValueNone -> ()
+
+      serverOpt <- ValueNone
+
+      overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
+      overlayOpt <- ValueNone
+
       for i = 0 to renderers.Count - 1 do
         match renderers[i] with
         | :? IDisposable as d -> d.Dispose()
         | _ -> ()
 
-      // One teardown rule across the hosts: simulation teardown (subs, or
-      // the adaptive runner) → assets → audio.
       loop.DisposeSubs()
 
       ctxOpt

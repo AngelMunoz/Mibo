@@ -102,6 +102,8 @@ You can then start building your game using any of the following:
 - [JetBrains Rider](https://www.jetbrains.com/rider/)
 - [Visual Studio](https://visualstudio.microsoft.com/)
 
+For local automated play and screenshots, see the [Agent bridge](agent-bridge.html).
+
 ## Samples
 
 The samples developed for the initial Raylib version and the new MonoGame Samples are stored in their own repository.

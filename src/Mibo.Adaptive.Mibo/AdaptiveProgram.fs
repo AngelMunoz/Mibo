@@ -653,6 +653,9 @@ type AdaptiveProgram<'Frame> = {
   /// <summary>Optional frame profiler. Set via <see cref="M:Mibo.Adaptive.AdaptiveProgram.withProfiler"/>.</summary>
   /// <remarks>When unset, the host measures nothing.</remarks>
   Profiler: FrameProfiler voption
+
+  /// <summary>Optional localhost agent bridge. Set via <see cref="M:Mibo.Adaptive.AdaptiveProgram.withAgent"/>.</summary>
+  Agent: AgentConfig voption
 }
 
 /// <summary>Functions for creating and configuring adaptive programs.</summary>
@@ -699,6 +702,7 @@ module AdaptiveProgram =
     FixedStep = ValueNone
     HasInput = false
     Profiler = ValueNone
+    Agent = ValueNone
   }
 
   /// <summary>Sets the per-frame phase of the program.</summary>
@@ -780,6 +784,32 @@ module AdaptiveProgram =
     : AdaptiveProgram<'Frame> = {
     program with
         Profiler = ValueSome profiler
+  }
+
+  /// <summary>
+  /// Enables the optional localhost agent bridge when <c>--agent</c> or
+  /// <c>MIBO_AGENT=1</c> is present.
+  /// </summary>
+  let withAgent(program: AdaptiveProgram<'Frame>) : AdaptiveProgram<'Frame> = {
+    program with
+        Agent =
+          ValueSome {
+            Options = AgentOptions.defaults
+            RequireFlag = true
+          }
+  }
+
+  /// <summary>Enables the optional localhost agent bridge with explicit options.</summary>
+  let withAgentWith
+    (options: AgentOptions)
+    (program: AdaptiveProgram<'Frame>)
+    : AdaptiveProgram<'Frame> = {
+    program with
+        Agent =
+          ValueSome {
+            Options = options
+            RequireFlag = false
+          }
   }
 
   /// <summary>

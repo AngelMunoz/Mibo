@@ -1,6 +1,7 @@
 namespace Mibo.Adaptive
 
 open System
+open System.IO
 open Raylib_cs
 open Mibo.Audio
 open Mibo.Input
@@ -15,16 +16,6 @@ open Mibo.Windowing
 // render dispatch) but delegates the per-frame simulation to an
 // AdaptiveHeadless runner instead of the Elmish message-processing loop. The
 // host is only the I/O shell: it owns no simulation state of its own.
-//
-// Work ordering each frame (matches RaylibGame + AdaptiveHeadless.Step):
-//   poll input → resize check → Step (posts → time root → Update → force frame)
-//                → draw renderers in add-order.
-//
-// Intentional differences from RaylibGame (the adaptive contract):
-//   - No Program/Cmd/Sub machinery — the program is an AdaptiveProgram.
-//   - Input is opt-in: registered and polled only when the program opted in
-//     via AdaptiveProgram.withInput (mirrors RaylibGame's HasInput gate).
-//   - The runner builds the graph lazily on the first Step.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
@@ -33,26 +24,23 @@ open Mibo.Windowing
 /// per-frame simulation to an <see cref="T:Mibo.Adaptive.AdaptiveHeadless`1"/>
 /// runner.
 /// </summary>
-/// <remarks>
-/// Construct one with an <see cref="T:Mibo.Adaptive.AdaptiveProgram`1"/> and
-/// call <c>Run()</c>. Each frame: poll input, check for resize, <c>Step</c> the
-/// runner (which runs the program's Update phase and forces the frame), then
-/// draw the renderers with the forced frame. The frame's transient views are
-/// valid until the next <c>Step</c>, so the draw window is exactly the gap
-/// between them.
-/// </remarks>
 type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
 
   /// <summary>Run the host: open the window, drive the frame loop, then tear down.</summary>
   member _.Run() =
-    let config =
-      List.fold
-        (fun c f -> f c)
-        GameConfig.defaultConfig
-        (List.rev program.Config)
+    let startupOpt = AgentStartup.resolve program.Agent
 
-    // Window flags are pre-init only (raylib ignores SetConfigFlags once the
-    // window exists), so ApplyConfig runs before InitWindow.
+    let config =
+      let resolved =
+        List.fold
+          (fun c f -> f c)
+          GameConfig.defaultConfig
+          (List.rev program.Config)
+
+      match startupOpt with
+      | ValueSome startup when startup.Hidden -> GameConfig.withHidden resolved
+      | _ -> resolved
+
     RaylibWindow.ApplyConfig(config)
     Raylib.InitWindow(config.Width, config.Height, config.Title)
     Raylib.SetExitKey(KeyboardKey.Null)
@@ -66,10 +54,6 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
     | ValueNone, ValueSome h -> Raylib.SetWindowMinSize(config.Width, h)
     | ValueNone, ValueNone -> ()
 
-    // Reverse to match add-order (the list is ::-prepended, like Config and
-    // ServiceRegistrations). Without this, the last renderer added would draw
-    // first, and earlier renderers would draw on top — opposite of the
-    // expected layering. Mirrors RaylibGame.
     let renderers = ResizeArray<IRenderer<'Frame>>()
 
     for f in List.rev program.Renderers do
@@ -85,89 +69,267 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
     GameContext.register<IAssets> assets ctx
     GameContext.register<IWindow> (RaylibWindow(config.WindowMode)) ctx
 
-    // The audio service is registered unconditionally (like IAssets): the
-    // program's bank registrations resolve it, and Tick/Dispose run whether
-    // or not the program ever plays a sound. Paths resolve against the
-    // program's asset base path, the same rule as the asset service.
     let audio = new AudioService(program.AssetsBasePath)
     GameContext.register<IAudio> audio ctx
     GameContext.register<AudioService> audio ctx
 
-    // Only a profiler supplied with withProfiler is registered and measured.
-    // The runner resolves the same field on its first Step.
     let profilerOpt = program.Profiler
 
     profilerOpt
     |> ValueOption.iter(fun profiler ->
       GameContext.register<FrameProfiler> profiler ctx)
 
+    let mutable overlayOpt: InputOverlay voption = ValueNone
     let mutable inputServiceOpt: IInput voption = ValueNone
 
-    // Input is opt-in via AdaptiveProgram.withInput — mirrors RaylibGame's
-    // HasInput gate. The program reads the IInput service directly through
-    // the context when it is enabled.
     if program.HasInput then
-      let inputService = Input.create []
+      let rawInput = Input.create []
+
+      let inputService =
+        match startupOpt with
+        | ValueSome startup ->
+          let overlay =
+            new InputOverlay(rawInput, startup.Options.MaxPendingInputs)
+
+          overlayOpt <- ValueSome overlay
+          overlay :> IInput
+        | ValueNone -> rawInput
+
       GameContext.register<IInput> inputService ctx
       inputServiceOpt <- ValueSome inputService
 
-    // User service registrations run before the runner builds the graph (the
-    // runner initializes on its first Step). Mirrors RaylibGame's reversal so
-    // registration order matches add-order.
     for register in List.rev program.ServiceRegistrations do
       register ctx
 
     let runner = new AdaptiveHeadless<'Frame>(program, context = ctx)
 
-    while not(runner.ShouldQuit || RaylibHelpers.windowShouldClose()) do
-      let dt = Raylib.GetFrameTime()
-      let elapsed = TimeSpan.FromSeconds(float dt)
+    match startupOpt with
+    | ValueSome _ -> runner.Initialize()
+    | ValueNone -> ()
 
-      // Poll hardware input before the program's Update phase reads it.
-      inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+    let mutable serverOpt: AgentServer voption = ValueNone
 
-      // Advance music streaming and fade interpolation before the step.
-      audio.Tick(dt)
+    match startupOpt with
+    | ValueSome startup ->
+      let server =
+        new AgentServer(startup.Options, overlayOpt, "raylib", "adaptive")
 
-      // Check for window resize and update context dimensions.
-      if Raylib.IsWindowResized().AsBool() then
-        ctx.UpdateDimensions(Raylib.GetScreenWidth(), Raylib.GetScreenHeight())
+      server.StartListening()
+      serverOpt <- ValueSome server
+    | ValueNone -> ()
 
-      // Step stamps the update phase through the resolved profiler.
-      runner.Step(elapsed) |> ignore
+    let mutable paused =
+      match startupOpt with
+      | ValueSome startup -> startup.Options.StartPaused
+      | ValueNone -> false
 
-      Raylib.BeginDrawing()
-      Raylib.ClearBackground(Color.Black)
+    let mutable activeStep: StepRequest voption = ValueNone
+    let mutable frameCount = 0L
+    let shotBatch = ResizeArray<ScreenshotWaiter>()
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.BeginDraw()
-       | ValueNone -> ())
+    let serverQuit() =
+      match serverOpt with
+      | ValueSome server -> server.QuitRequested
+      | ValueNone -> false
+
+    let writePngFile (path: string) (png: byte[]) =
+      let dir = Path.GetDirectoryName path
+
+      if not(String.IsNullOrEmpty dir) then
+        Directory.CreateDirectory(dir) |> ignore
+
+      File.WriteAllBytes(path, png)
+
+    let profilerSnapshot() =
+      match profilerOpt with
+      | ValueSome profiler -> ValueSome profiler.Snapshot
+      | ValueNone -> ValueNone
+
+    let drainControls() =
+      match serverOpt with
+      | ValueSome server ->
+        let mutable keepDraining = true
+
+        while keepDraining do
+          match server.TryDequeueControl() with
+          | ValueSome AgentControlMsg.Pause -> paused <- true
+          | ValueSome AgentControlMsg.Resume -> paused <- false
+          | ValueSome(AgentControlMsg.Step request) ->
+            if activeStep.IsNone then
+              paused <- true
+              activeStep <- ValueSome request
+              keepDraining <- false
+            else
+              server.FailStep(request, "step_in_progress")
+          | ValueNone -> keepDraining <- false
+      | ValueNone -> ()
+
+    try
+      try
+        while not(
+          runner.ShouldQuit || RaylibHelpers.windowShouldClose() || serverQuit()
+        ) do
+          drainControls()
+          let quitting = runner.ShouldQuit || serverQuit()
+
+          if not quitting || activeStep.IsSome then
+            let dt = TimeSpan.FromSeconds(float(Raylib.GetFrameTime()))
+            let mutable stepsExecuted = 0
+            let mutable lastStepDt = TimeSpan.Zero
+
+            if Raylib.IsWindowResized().AsBool() then
+              ctx.UpdateDimensions(
+                Raylib.GetScreenWidth(),
+                Raylib.GetScreenHeight()
+              )
+
+            let runOneStep (elapsed: TimeSpan) (tickAudio: bool) =
+              inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+
+              if tickAudio then
+                audio.Tick(float32 elapsed.TotalSeconds)
+
+              runner.Step(elapsed) |> ignore
+              frameCount <- frameCount + 1L
+              lastStepDt <- elapsed
+              stepsExecuted <- stepsExecuted + 1
+
+            match activeStep with
+            | ValueSome request ->
+              let mutable remaining = request.Frames
+
+              while remaining > 0 && not(runner.ShouldQuit || serverQuit()) do
+                runOneStep request.Dt false
+                remaining <- remaining - 1
+
+              paused <- true
+            | ValueNone when not paused -> runOneStep dt true
+            | ValueNone -> lastStepDt <- TimeSpan.Zero
+
+            let drawElapsed =
+              if paused then
+                if stepsExecuted > 0 then lastStepDt else TimeSpan.Zero
+              else
+                runner.GameTime.ElapsedGameTime
+
+            let drawTime = {
+              runner.GameTime with
+                  ElapsedGameTime = drawElapsed
+            }
+
+            Raylib.BeginDrawing()
+            Raylib.ClearBackground(Color.Black)
+
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.BeginDraw()
+             | ValueNone -> ())
+
+            for i = 0 to renderers.Count - 1 do
+              renderers[i].Draw(ctx, runner.Frame, drawTime)
+
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.EndDraw()
+             | ValueNone -> ())
+
+            let profilerPath =
+              match profilerOpt with
+              | ValueSome profiler -> profiler.DrainScreenshot()
+              | ValueNone -> ValueNone
+
+            match serverOpt with
+            | ValueSome server ->
+              let count = server.DrainScreenshotWaiters(shotBatch)
+
+              if count > 0 then
+                let struct (png, width, height) =
+                  RaylibDiagnostics.captureScreenshotPng()
+
+                profilerPath
+                |> ValueOption.iter(fun path -> writePngFile path png)
+
+                server.CompleteScreenshots(
+                  shotBatch,
+                  png,
+                  width,
+                  height,
+                  frameCount
+                )
+
+                shotBatch.Clear()
+              else
+                profilerPath
+                |> ValueOption.iter(RaylibDiagnostics.captureScreenshot)
+            | ValueNone ->
+              profilerPath
+              |> ValueOption.iter(RaylibDiagnostics.captureScreenshot)
+
+            Raylib.EndDrawing()
+
+            (match serverOpt with
+             | ValueSome server ->
+               server.UpdateStats(
+                 frameCount,
+                 runner.GameTime.TotalTime,
+                 paused,
+                 ctx.WindowWidth,
+                 ctx.WindowHeight,
+                 profilerSnapshot()
+               )
+             | ValueNone -> ())
+
+            match activeStep, serverOpt with
+            | ValueSome request, ValueSome server ->
+              let shouldQuit = runner.ShouldQuit || serverQuit()
+
+              server.CompleteStep(
+                request,
+                frameCount,
+                stepsExecuted,
+                shouldQuit,
+                runner.GameTime.TotalTime,
+                paused
+              )
+
+              activeStep <- ValueNone
+            | _ -> ()
+      with ex ->
+        match serverOpt with
+        | ValueSome server ->
+          activeStep
+          |> ValueOption.iter(fun request ->
+            server.FailStep(request, string ex))
+
+          if shotBatch.Count > 0 then
+            server.FailScreenshots(shotBatch, string ex)
+            shotBatch.Clear()
+
+          server.PublishCrashAndFlush(string ex)
+        | ValueNone -> ()
+
+        reraise()
+    finally
+      match serverOpt with
+      | ValueSome server ->
+        activeStep
+        |> ValueOption.iter(fun request ->
+          server.FailStep(request, "game_exited"))
+
+        if shotBatch.Count > 0 then
+          server.FailScreenshots(shotBatch, "game_exited")
+          shotBatch.Clear()
+
+        server.Dispose()
+      | ValueNone -> ()
+
+      overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
 
       for i = 0 to renderers.Count - 1 do
-        renderers[i].Draw(ctx, runner.Frame, runner.GameTime)
+        match renderers[i] with
+        | :? IDisposable as d -> d.Dispose()
+        | _ -> ()
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.EndDraw()
-       | ValueNone -> ())
-
-      // Capture after the last draw call and before the swap, so the frame is
-      // complete.
-      (match profilerOpt with
-       | ValueSome profiler ->
-         match profiler.DrainScreenshot() with
-         | ValueSome path -> RaylibDiagnostics.captureScreenshot path
-         | ValueNone -> ()
-       | ValueNone -> ())
-
-      Raylib.EndDrawing()
-
-    for i = 0 to renderers.Count - 1 do
-      match renderers[i] with
-      | :? IDisposable as d -> d.Dispose()
-      | _ -> ()
-
-    runner.Dispose()
-    assets.Dispose()
-    audio.Dispose()
-    Raylib.CloseAudioDevice()
-    Raylib.CloseWindow()
+      runner.Dispose()
+      assets.Dispose()
+      audio.Dispose()
+      Raylib.CloseAudioDevice()
+      Raylib.CloseWindow()

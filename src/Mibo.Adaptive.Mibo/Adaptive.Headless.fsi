@@ -80,6 +80,11 @@ type AdaptiveHeadless<'Frame> =
   /// <summary>The last forced frame. Valid after the first <see cref="M:Mibo.Adaptive.AdaptiveHeadless`1.Step"/>.</summary>
   member Frame: 'Frame
   /// <summary>
+  /// Builds the graph and attaches subscriptions without running a simulation
+  /// frame. Hosts call this before serving agent requests.
+  /// </summary>
+  member Initialize: unit -> unit
+  /// <summary>
   /// Advance the program by one frame and return the forced frame.
   /// </summary>
   /// <param name="elapsed">Frame delta (e.g. <c>TimeSpan.FromMilliseconds(16)</c> for 60fps). Negative values are clamped to zero.</param>

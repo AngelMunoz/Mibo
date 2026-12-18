@@ -55,6 +55,7 @@ module Program =
     HasInputMapper = false
     ServiceRegistrations = []
     Profiler = ValueNone
+    Agent = ValueNone
   }
 
   /// <summary>
@@ -98,6 +99,7 @@ module Program =
     HasInputMapper = false
     ServiceRegistrations = []
     Profiler = ValueNone
+    Agent = ValueNone
   }
 
   /// <summary>
@@ -193,6 +195,38 @@ module Program =
   let withProfiler (profiler: FrameProfiler) (program: Program<'Model, 'Msg>) = {
     program with
         Profiler = ValueSome profiler
+  }
+
+  /// <summary>
+  /// Enables the optional localhost agent bridge when <c>--agent</c> or
+  /// <c>MIBO_AGENT=1</c> is present.
+  /// </summary>
+  /// <remarks>
+  /// Without the flag or environment variable the host opens no socket. The
+  /// caller controls Release builds by placing this call under <c>#if DEBUG</c>.
+  /// </remarks>
+  let withAgent(program: Program<'Model, 'Msg>) = {
+    program with
+        Agent =
+          ValueSome {
+            Options = AgentOptions.defaults
+            RequireFlag = true
+          }
+  }
+
+  /// <summary>
+  /// Enables the optional localhost agent bridge with explicit options.
+  /// </summary>
+  let withAgentWith
+    (options: AgentOptions)
+    (program: Program<'Model, 'Msg>)
+    : Program<'Model, 'Msg> = {
+    program with
+        Agent =
+          ValueSome {
+            Options = options
+            RequireFlag = false
+          }
   }
 
   /// <summary>
