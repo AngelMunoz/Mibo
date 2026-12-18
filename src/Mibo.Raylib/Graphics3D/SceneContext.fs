@@ -51,13 +51,12 @@ module LightBuffers =
     (dirCapacity: int)
     (pointCapacity: int)
     (spotCapacity: int)
-    : LightBuffers =
-    {
-      Ambient = ValueNone
-      DirLights = ResizeArray<DirectionalLight3D>(dirCapacity)
-      PointLights = ResizeArray<PointLight3D>(pointCapacity)
-      SpotLights = ResizeArray<SpotLight3D>(spotCapacity)
-    }
+    : LightBuffers = {
+    Ambient = ValueNone
+    DirLights = ResizeArray<DirectionalLight3D>(dirCapacity)
+    PointLights = ResizeArray<PointLight3D>(pointCapacity)
+    SpotLights = ResizeArray<SpotLight3D>(spotCapacity)
+  }
 
   /// <summary>Resets all light accumulators to empty.</summary>
   let inline clear(lights: LightBuffers) =

@@ -463,36 +463,34 @@ module Animation3DState =
 
   let inline private toCoreState
     (s: Animation3DState)
-    : Mibo.Animation.Animation3DState =
-    {
-      Clips = s.Clips.ClipsInfo
-      CurrentClipIndex = s.CurrentClipIndex
-      CurrentFrame = s.CurrentFrame
-      Speed = s.Speed
-      Loop = s.Loop
-      Finished = s.Finished
-      BlendTargetIndex = s.BlendTargetIndex
-      BlendTargetFrame = s.BlendTargetFrame
-      BlendProgress = s.BlendProgress
-      BlendDuration = s.BlendDuration
-    }
+    : Mibo.Animation.Animation3DState = {
+    Clips = s.Clips.ClipsInfo
+    CurrentClipIndex = s.CurrentClipIndex
+    CurrentFrame = s.CurrentFrame
+    Speed = s.Speed
+    Loop = s.Loop
+    Finished = s.Finished
+    BlendTargetIndex = s.BlendTargetIndex
+    BlendTargetFrame = s.BlendTargetFrame
+    BlendProgress = s.BlendProgress
+    BlendDuration = s.BlendDuration
+  }
 
   let inline private fromCoreState
     (s: Animation3DState)
     (core: Mibo.Animation.Animation3DState)
-    : Animation3DState =
-    {
-      s with
-          CurrentClipIndex = core.CurrentClipIndex
-          CurrentFrame = core.CurrentFrame
-          Speed = core.Speed
-          Loop = core.Loop
-          Finished = core.Finished
-          BlendTargetIndex = core.BlendTargetIndex
-          BlendTargetFrame = core.BlendTargetFrame
-          BlendProgress = core.BlendProgress
-          BlendDuration = core.BlendDuration
-    }
+    : Animation3DState = {
+    s with
+        CurrentClipIndex = core.CurrentClipIndex
+        CurrentFrame = core.CurrentFrame
+        Speed = core.Speed
+        Loop = core.Loop
+        Finished = core.Finished
+        BlendTargetIndex = core.BlendTargetIndex
+        BlendTargetFrame = core.BlendTargetFrame
+        BlendProgress = core.BlendProgress
+        BlendDuration = core.BlendDuration
+  }
 
   /// <summary>Create a new 3D animation state starting on the specified clip.</summary>
   /// <param name="clips">The loaded animation clip set.</param>
@@ -801,8 +799,7 @@ module Animation3DState =
   /// Cached <c>GetValue</c> factory delegate — an inline lambda would allocate
   /// a closure per call on the per-instance hot path.
   let private newBoneChannelCache =
-    System
-      .Runtime.CompilerServices
+    System.Runtime.CompilerServices
       .ConditionalWeakTable<
         IReadOnlyDictionary<string, Animation3DChannel>,
         BoneChannelCache
@@ -1234,22 +1231,20 @@ module AnimatedModel =
     (clips: Animation3DClips)
     (clipName: string)
     (fps: float32)
-    : AnimatedModel =
-    {
-      Model = model
-      Mesh = mesh
-      State = Animation3DState.create clips clipName fps
-    }
+    : AnimatedModel = {
+    Model = model
+    Mesh = mesh
+    State = Animation3DState.create clips clipName fps
+  }
 
   /// <summary>Advance playback by delta seconds. Pure; returns a new state.</summary>
   let inline update
     (deltaSeconds: float32)
     (am: AnimatedModel)
-    : AnimatedModel =
-    {
-      am with
-          State = Animation3DState.update deltaSeconds am.State
-    }
+    : AnimatedModel = {
+    am with
+        State = Animation3DState.update deltaSeconds am.State
+  }
 
   /// <summary>Play an animation by name. Resets the frame if switching clips.</summary>
   let inline play (clipName: string) (am: AnimatedModel) : AnimatedModel = {
@@ -1274,11 +1269,10 @@ module AnimatedModel =
     (clipName: string)
     (duration: float32)
     (am: AnimatedModel)
-    : AnimatedModel =
-    {
-      am with
-          State = Animation3DState.blendTo clipName duration am.State
-    }
+    : AnimatedModel = {
+    am with
+        State = Animation3DState.blendTo clipName duration am.State
+  }
 
   /// <summary>Is the current animation finished? (always false for looping).</summary>
   let inline isFinished(am: AnimatedModel) =

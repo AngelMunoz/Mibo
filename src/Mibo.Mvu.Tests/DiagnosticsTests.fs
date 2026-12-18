@@ -21,16 +21,16 @@ let update msg model =
 type DiagObserver() =
   let mutable captured: FrameProfiler voption = ValueNone
 
-  member _.Observer: IObserver<struct (GameContext * DiagModel * GameTime)> =
-    { new IObserver<struct (GameContext * DiagModel * GameTime)> with
-        member _.OnNext(struct (ctx, _, _)) =
-          match captured with
-          | ValueNone -> captured <- Diagnostics.tryGetProfiler ctx
-          | ValueSome _ -> ()
+  member _.Observer: IObserver<struct (GameContext * DiagModel * GameTime)> = {
+    new IObserver<struct (GameContext * DiagModel * GameTime)> with
+      member _.OnNext(struct (ctx, _, _)) =
+        match captured with
+        | ValueNone -> captured <- Diagnostics.tryGetProfiler ctx
+        | ValueSome _ -> ()
 
-        member _.OnError(_: exn) = ()
-        member _.OnCompleted() = ()
-    }
+      member _.OnError(_: exn) = ()
+      member _.OnCompleted() = ()
+  }
 
   member _.Captured = captured
 

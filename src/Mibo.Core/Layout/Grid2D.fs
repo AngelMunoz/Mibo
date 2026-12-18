@@ -58,15 +58,14 @@ module CellGrid2D =
     height
     (cellSize: Vector2)
     (origin: Vector2)
-    : CellGrid2D<'T> =
-    {
-      Origin = origin
-      CellSize = cellSize
-      Geometry = CellGeometry.Square
-      Width = width
-      Height = height
-      Cells = Array.create (width * height) ValueNone
-    }
+    : CellGrid2D<'T> = {
+    Origin = origin
+    CellSize = cellSize
+    Geometry = CellGeometry.Square
+    Width = width
+    Height = height
+    Cells = Array.create (width * height) ValueNone
+  }
 
   /// Creates a hex grid: hexagons of the spec's `Radius` (center to corner)
   /// stored as offset columns and rows. `CellSize` holds the hexagon's

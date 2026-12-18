@@ -14,14 +14,13 @@ let private state
   (started: Action list)
   (released: Action list)
   (held: Action list)
-  : ActionState<Action> =
-  {
-    Started = Set.ofList started
-    Released = Set.ofList released
-    Held = Set.ofList held
-    Values = held |> List.map(fun a -> a, 1.0f) |> Map.ofList
-    HeldTriggers = Set.empty
-  }
+  : ActionState<Action> = {
+  Started = Set.ofList started
+  Released = Set.ofList released
+  Held = Set.ofList held
+  Values = held |> List.map(fun a -> a, 1.0f) |> Map.ofList
+  HeldTriggers = Set.empty
+}
 
 [<Tests>]
 let tests =

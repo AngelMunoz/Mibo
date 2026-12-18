@@ -229,12 +229,12 @@ module AccessibilityShortcuts =
        guard)
 
   /// A renderer that drives the given guard: Draw syncs it, Dispose restores.
-  let internal rendererWith<'Model>(guard: ShortcutGuard) : IRenderer<'Model> =
-    { new IRenderer<'Model> with
-        member _.Draw(_, _, _) = guard.Sync()
-      interface IDisposable with
-        member _.Dispose() = guard.Restore()
-    }
+  let internal rendererWith<'Model>(guard: ShortcutGuard) : IRenderer<'Model> = {
+    new IRenderer<'Model> with
+      member _.Draw(_, _, _) = guard.Sync()
+    interface IDisposable with
+      member _.Dispose() = guard.Restore()
+  }
 
   /// <summary>
   /// A renderer that draws nothing. Each frame it turns the shortcuts off
@@ -251,6 +251,7 @@ module AccessibilityShortcuts =
     if OperatingSystem.IsWindows() then
       rendererWith shared.Value
     else
-      { new IRenderer<'Model> with
+      {
+        new IRenderer<'Model> with
           member _.Draw(_, _, _) = ()
       }

@@ -370,14 +370,14 @@ let adaptiveHeadlessTests =
     <| fun _ ->
       let mutable disposed = false
 
-      let factory() =
-        { new IObserver<struct (GameContext * TestFrame * GameTime)> with
-            member _.OnNext _ = ()
-            member _.OnError _ = ()
-            member _.OnCompleted() = ()
-          interface IDisposable with
-            member _.Dispose() = disposed <- true
-        }
+      let factory() = {
+        new IObserver<struct (GameContext * TestFrame * GameTime)> with
+          member _.OnNext _ = ()
+          member _.OnError _ = ()
+          member _.OnCompleted() = ()
+        interface IDisposable with
+          member _.Dispose() = disposed <- true
+      }
 
       let struct (program, _, _, _, _) = mkTestProgram()
       let program = program |> AdaptiveProgram.withObserver factory
@@ -399,7 +399,8 @@ let adaptiveHeadlessTests =
           (fun _ctx ->
             AdaptiveInit.ofFrameBuilder(fun () -> 0.0f)
             |> AdaptiveInit.withDisposable
-              { new IDisposable with
+              {
+                new IDisposable with
                   member _.Dispose() = disposed <- true
               })
           (fun _ctx _gameTime -> ())
@@ -1398,7 +1399,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           fun _post ->
             attaches <- attaches + 1
 
-            { new IDisposable with
+            {
+              new IDisposable with
                 member _.Dispose() = disposes <- disposes + 1
             }
       }
@@ -1468,7 +1470,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           fun posting ->
             capturedPost <- posting
 
-            { new IDisposable with
+            {
+              new IDisposable with
                 member _.Dispose() = ()
             }
       }
@@ -1533,7 +1536,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                   Held = Set.singleton "jump"
             }
 
-        { new IDisposable with
+        {
+          new IDisposable with
             member _.Dispose() = ()
         }
 
@@ -1591,7 +1595,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                   Held = Set.singleton "jump"
             }
 
-        { new IDisposable with
+        {
+          new IDisposable with
             member _.Dispose() = ()
         }
 
@@ -1645,7 +1650,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                   Held = Set.singleton "jump"
             }
 
-        { new IDisposable with
+        {
+          new IDisposable with
             member _.Dispose() = ()
         }
 
@@ -1704,7 +1710,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
                   Held = Set.singleton "jump"
             }
 
-        { new IDisposable with
+        {
+          new IDisposable with
             member _.Dispose() = ()
         }
 
@@ -1752,7 +1759,8 @@ let adaptiveHeadlessDeferredWorkAndSubscriptionsTests =
           fun _post ->
             attaches <- attaches + 1
 
-            { new IDisposable with
+            {
+              new IDisposable with
                 member _.Dispose() = disposes <- disposes + 1
             }
       }

@@ -33,28 +33,26 @@ let private swapEffect (part: ModelMeshPart) (fx: Effect) =
 let private metaFor
   (part: ModelMeshPart)
   (effect: Effect)
-  : SkinnedInstancedPartMeta =
-  {
-    Part = part
-    Index = 0
-    ParentBoneIndex = 0
-    IsSkinned = true
-    UseGrouped = false
-    Technique = null
-    SourceEffect = effect
-  }
+  : SkinnedInstancedPartMeta = {
+  Part = part
+  Index = 0
+  ParentBoneIndex = 0
+  IsSkinned = true
+  UseGrouped = false
+  Technique = null
+  SourceEffect = effect
+}
 
 let private entryWith
   (metas: SkinnedInstancedPartMeta[])
-  : SkinnedInstancedModelEntry =
-  {
-    Plain = metas
-    Colored = [||]
-    MergedMap = null
-    InfoIndex = null
-    ForEffect = ValueNone
-    ForGroupedEffect = ValueNone
-  }
+  : SkinnedInstancedModelEntry = {
+  Plain = metas
+  Colored = [||]
+  MergedMap = null
+  InfoIndex = null
+  ForEffect = ValueNone
+  ForGroupedEffect = ValueNone
+}
 
 [<Tests>]
 let skinnedInstancedCacheTests =

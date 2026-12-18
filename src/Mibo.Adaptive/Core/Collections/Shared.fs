@@ -2286,8 +2286,11 @@ module internal Collections =
     while trimming do
       if
         suffix < limit - prefix
-        && EqualityComparer<'T>.Default
-          .Equals(data[oldCount - 1 - suffix], next[newCount - 1 - suffix])
+        && EqualityComparer<'T>
+            .Default.Equals(
+              data[oldCount - 1 - suffix],
+              next[newCount - 1 - suffix]
+            )
       then
         suffix <- suffix + 1
       else

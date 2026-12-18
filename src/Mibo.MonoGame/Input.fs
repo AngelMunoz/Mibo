@@ -644,7 +644,8 @@ module Input =
     let prevGamepad = Array.init 4 (fun i -> GamePad.GetState(i))
     let mutable mouseCapture = MouseCapture.Free
 
-    { new IInput with
+    {
+      new IInput with
         member _.Poll() =
           InputPolling.pollKeyboard
             &prevKeyboard
@@ -677,11 +678,11 @@ module Input =
         // MonoGame has no built-in high-level gesture detection matching the
         // Core GestureKind set. Gestures are a known 80/20 gap — this stream
         // stays empty until a gesture recognizer is layered on.
-        member _.GestureDelta =
-          { new IObservable<GestureDelta> with
-              member _.Subscribe(_observer) =
-                { new IDisposable with
-                    member _.Dispose() = ()
-                }
-          }
+        member _.GestureDelta = {
+          new IObservable<GestureDelta> with
+            member _.Subscribe(_observer) = {
+              new IDisposable with
+                member _.Dispose() = ()
+            }
+        }
     }

@@ -574,8 +574,7 @@ let tests =
     testList "HexGrid Neighbors" [
       testCase "neighbors returns 6 for center cell (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let nbrs = Hex2DSpatial.neighbors 5 5 grid
         Expect.equal nbrs.Length 6 "Center should have 6 hex neighbors"
@@ -663,8 +662,7 @@ let tests =
 
       testCase "distance symmetry (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         Expect.equal
           (Hex2DSpatial.distance 1 2 5 7 grid)
@@ -682,8 +680,7 @@ let tests =
 
       testCase "distance ring 1 neighbors are all distance 1 (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
 
         let nbrs = Hex2DSpatial.neighbors 10 10 grid
 
@@ -715,8 +712,7 @@ let tests =
     testList "HexGrid WorldToCell" [
       testCase "worldToCell roundtrips (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let mutable failures = 0
 
@@ -765,8 +761,7 @@ let tests =
     testList "HexGrid InRange" [
       testCase "inRange 0 = 1 cell"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.inRange 5 5 0 grid
         Expect.equal cells.Length 1 "Range 0 = 1 cell"
@@ -774,16 +769,14 @@ let tests =
 
       testCase "inRange 1 = 7 cells"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.inRange 5 5 1 grid
         Expect.equal cells.Length 7 "Range 1 = 7 cells"
 
       testCase "inRange 2 = 19 cells"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.inRange 5 5 2 grid
         Expect.equal cells.Length 19 "Range 2 = 19 cells"
@@ -804,8 +797,7 @@ let tests =
     testList "HexGrid Ring" [
       testCase "ring 0 = [origin]"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.ring 5 5 0 grid
         Expect.equal cells.Length 1 "Ring 0 = 1 cell"
@@ -813,16 +805,14 @@ let tests =
 
       testCase "ring 1 = 6 cells"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.ring 5 5 1 grid
         Expect.equal cells.Length 6 "Ring 1 = 6 cells"
 
       testCase "ring 2 = 12 cells"
       <| fun _ ->
-        let grid =
-          hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.ring 10 10 2 grid
         Expect.equal cells.Length 12 "Ring 2 = 12 cells"
@@ -831,24 +821,21 @@ let tests =
     testList "HexGrid Spiral" [
       testCase "spiral 0 = 1 cell"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.spiral 5 5 0 grid
         Expect.equal cells.Length 1 "Spiral 0"
 
       testCase "spiral 1 = 7 cells"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.spiral 5 5 1 grid
         Expect.equal cells.Length 7 "Spiral 1 = 1 + 6"
 
       testCase "spiral 2 = 19 cells"
       <| fun _ ->
-        let grid =
-          hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
 
         let cells = Hex2DSpatial.spiral 10 10 2 grid
         Expect.equal cells.Length 19 "Spiral 2 = 1 + 6 + 12"
@@ -859,8 +846,7 @@ let tests =
     testList "HexGrid LineOfSight" [
       testCase "clear hex line returns true (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let isBlocked _ _ = false
 
@@ -879,8 +865,7 @@ let tests =
 
       testCase "blocked hex line returns false (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         CellGrid2D.set 5 5 1 grid
         let isBlocked c r = c = 5 && r = 5
@@ -1025,8 +1010,7 @@ let tests =
     testList "HexGrid FindPath" [
       testCase "finds path on open grid"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let passable _ _ = true
         let cost _ _ _ _ = 1f
@@ -1137,8 +1121,7 @@ let tests =
       testCase
         "cubeToOffset(offsetToCube(c,r)) = (c,r) for all cells (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
 
         for col in 0..19 do
           for row in 0..19 do
@@ -1172,8 +1155,7 @@ let tests =
     testList "Properties: Hex distance" [
       testCase "triangle inequality: d(a,c) <= d(a,b) + d(b,c)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         for a in 0..4 do
           for b in 0..4 do
@@ -1192,8 +1174,7 @@ let tests =
 
       testCase "distance(a,b) = 0 iff a = b"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         for a in 0..9 do
           for b in 0..9 do
@@ -1202,8 +1183,7 @@ let tests =
 
       testCase "ring N cells all have distance N from center"
       <| fun _ ->
-        let grid =
-          hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 20 20 32f Vector2.Zero HexOrientation.PointyTop
 
         for r in 0..4 do
           let cells = Hex2DSpatial.ring 10 10 r grid
@@ -1222,8 +1202,7 @@ let tests =
     testList "Properties: Hex worldToCell is nearest" [
       testCase "worldToCell returns the nearest hex center"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         for col in 0..9 do
           for row in 0..9 do
@@ -1292,8 +1271,7 @@ let tests =
     testList "Properties: Hex worldToCell boundary accuracy" [
       testCase "worldToCell maps boundary points to nearest hex (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         for col in 1..8 do
           for row in 1..8 do
@@ -1525,8 +1503,7 @@ let tests =
 
       testCase "hex A* returns optimal-length path (matches BFS)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         CellGrid2D.set 3 3 1 grid
         CellGrid2D.set 3 4 1 grid
@@ -1844,8 +1821,7 @@ let tests =
 
       testCase "hex inRange returns exactly cells within hex range"
       <| fun _ ->
-        let grid =
-          hexGrid 15 15 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 15 15 32f Vector2.Zero HexOrientation.PointyTop
 
         for range in 0..3 do
           let cells = Hex2DSpatial.inRange 7 7 range grid
@@ -2211,8 +2187,7 @@ let tests =
 
       testCase "hex A* path first cell is start, last cell is goal (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let passable _ _ = true
         let cost _ _ _ _ = 1f
@@ -2245,8 +2220,7 @@ let tests =
 
       testCase "hex A* consecutive cells are hex neighbors (PointyTop)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         let passable _ _ = true
         let cost _ _ _ _ = 1f
@@ -2316,11 +2290,9 @@ let tests =
     testList "Properties: PointyTop vs FlatTop differ" [
       testCase "same cell produces different world positions"
       <| fun _ ->
-        let ptGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let ptGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
-        let ftGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
+        let ftGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
 
         // (0,0) center differs due to different hex dimensions
         let ptPos = CellGrid2D.getWorldPos 0 0 ptGrid
@@ -2336,11 +2308,9 @@ let tests =
 
       testCase "odd-row/col neighbors differ between orientations"
       <| fun _ ->
-        let ptGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let ptGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
-        let ftGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
+        let ftGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
 
         // Cell (3,1): odd row in PointyTop, odd col? no (3 is odd in FlatTop)
         // PointyTop odd-row stagger shifts right, FlatTop odd-col stagger shifts down
@@ -2372,11 +2342,9 @@ let tests =
 
       testCase "even-row/col neighbors differ between orientations"
       <| fun _ ->
-        let ptGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let ptGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
-        let ftGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
+        let ftGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
 
         // Cell (2,2): even row in PointyTop, even col in FlatTop
         let ptNbrs = Hex2DSpatial.neighbors 2 2 ptGrid
@@ -2440,11 +2408,9 @@ let tests =
 
       testCase "worldToCell maps differently for mid-grid positions"
       <| fun _ ->
-        let ptGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let ptGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
-        let ftGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
+        let ftGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
 
         // Pick a world position that's near the boundary between hexes
         let worldPos = Vector2(150f, 120f)
@@ -2465,11 +2431,9 @@ let tests =
 
       testCase "lineOfSight visits different cells (PT vs FT)"
       <| fun _ ->
-        let ptGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let ptGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
-        let ftGrid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
+        let ftGrid = hexGrid 10 10 32f Vector2.Zero HexOrientation.FlatTop
 
         let isBlocked _ _ = false
 
@@ -2566,8 +2530,7 @@ let tests =
     testList "Properties: hex distance triangle inequality" [
       testCase "hex triangle inequality: d(a,c) <= d(a,b) + d(b,c)"
       <| fun _ ->
-        let grid =
-          hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
+        let grid = hexGrid 10 10 32f Vector2.Zero HexOrientation.PointyTop
 
         for a in 0..4 do
           for b in 0..4 do

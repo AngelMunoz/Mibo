@@ -41,9 +41,11 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
   // triple-overload wraps each ValueSome sub-mesh draw in its own BeginEffect/EndEffect.
   let mutable perMeshShader
     : ('T
-        -> struct (PrimitiveMesh *
-        Material3D *
-        Microsoft.Xna.Framework.Graphics.Effect voption)[]) voption =
+        -> struct (
+          PrimitiveMesh *
+          Material3D *
+          Microsoft.Xna.Framework.Graphics.Effect voption
+        )[]) voption =
     ValueNone
 
   // ModelPart resolver. ValueNone on the primary ctor; the parts-overload ctor
@@ -95,9 +97,11 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
       getKey: 'T -> 'K,
       getMeshesMaterialAndShader:
         'T
-          -> struct (PrimitiveMesh *
-          Material3D *
-          Microsoft.Xna.Framework.Graphics.Effect voption)[],
+          -> struct (
+            PrimitiveMesh *
+            Material3D *
+            Microsoft.Xna.Framework.Graphics.Effect voption
+          )[],
       getTransform: Vector3 -> 'T -> Matrix
     ) as this =
     InstancedRenderContext(

@@ -81,13 +81,12 @@ module Camera2D =
     (position: Vector2)
     (zoom: float32)
     (viewportSize: Vector2)
-    : Camera2D =
-    {
-      Position = position
-      Zoom = zoom
-      Rotation = 0.0f
-      Origin = Vector2(viewportSize.X * 0.5f, viewportSize.Y * 0.5f)
-    }
+    : Camera2D = {
+    Position = position
+    Zoom = zoom
+    Rotation = 0.0f
+    Origin = Vector2(viewportSize.X * 0.5f, viewportSize.Y * 0.5f)
+  }
 
   /// <summary>
   /// Computes the <c>SpriteBatch</c> transform matrix for this camera.
@@ -139,15 +138,14 @@ module Camera2D =
     (camera: Camera2D)
     (target: Vector2)
     (speed: float32)
-    : Camera2D =
-    {
-      camera with
-          Position =
-            Vector2(
-              camera.Position.X + (target.X - camera.Position.X) * speed,
-              camera.Position.Y + (target.Y - camera.Position.Y) * speed
-            )
-    }
+    : Camera2D = {
+    camera with
+        Position =
+          Vector2(
+            camera.Position.X + (target.X - camera.Position.X) * speed,
+            camera.Position.Y + (target.Y - camera.Position.Y) * speed
+          )
+  }
 
   /// <summary>
   /// Clamp the camera position to a world bounds rectangle, returning a new camera.
@@ -158,15 +156,14 @@ module Camera2D =
     (minY: float32)
     (maxX: float32)
     (maxY: float32)
-    : Camera2D =
-    {
-      camera with
-          Position =
-            Vector2(
-              MathF.Max(minX, MathF.Min(camera.Position.X, maxX)),
-              MathF.Max(minY, MathF.Min(camera.Position.Y, maxY))
-            )
-    }
+    : Camera2D = {
+    camera with
+        Position =
+          Vector2(
+            MathF.Max(minX, MathF.Min(camera.Position.X, maxX)),
+            MathF.Max(minY, MathF.Min(camera.Position.Y, maxY))
+          )
+  }
 
   // ── Rendering Config Builders ──
 
@@ -184,21 +181,19 @@ module Camera2D =
   let inline withViewport
     (viewport: Rectangle)
     (config: Camera2DConfig)
-    : Camera2DConfig =
-    {
-      config with
-          Viewport = ValueSome viewport
-    }
+    : Camera2DConfig = {
+    config with
+        Viewport = ValueSome viewport
+  }
 
   /// <summary>Clear with this color before rendering.</summary>
   let inline withClear
     (color: Color)
     (config: Camera2DConfig)
-    : Camera2DConfig =
-    {
-      config with
-          ClearColor = ValueSome color
-    }
+    : Camera2DConfig = {
+    config with
+        ClearColor = ValueSome color
+  }
 
   /// <summary>Split-screen left half. Clears with given color.</summary>
   /// <param name="bounds">Parent viewport bounds in pixels (typically the window size).</param>
@@ -360,16 +355,15 @@ module Camera3D =
     (position: Vector3)
     (target: Vector3)
     (fovY: float32)
-    : Camera3D =
-    {
-      Position = position
-      Target = target
-      Up = Vector3.Up
-      FovY = fovY
-      NearPlane = 0.1f
-      FarPlane = 1000.f
-      Projection = CameraProjection.Perspective
-    }
+    : Camera3D = {
+    Position = position
+    Target = target
+    Up = Vector3.Up
+    FovY = fovY
+    NearPlane = 0.1f
+    FarPlane = 1000.f
+    Projection = CameraProjection.Perspective
+  }
 
   /// <summary>
   /// Creates an orbiting perspective camera using spherical coordinates.
@@ -413,12 +407,11 @@ module Camera3D =
     (nearPlane: float32)
     (farPlane: float32)
     (camera: Camera3D)
-    : Camera3D =
-    {
-      camera with
-          NearPlane = nearPlane
-          FarPlane = farPlane
-    }
+    : Camera3D = {
+    camera with
+        NearPlane = nearPlane
+        FarPlane = farPlane
+  }
 
   /// <summary>
   /// Switch the camera to orthographic projection.
@@ -515,21 +508,19 @@ module Camera3D =
   let inline withViewport
     (viewport: Rectangle)
     (config: Camera3DConfig)
-    : Camera3DConfig =
-    {
-      config with
-          Viewport = ValueSome viewport
-    }
+    : Camera3DConfig = {
+    config with
+        Viewport = ValueSome viewport
+  }
 
   /// <summary>Clear with this color before rendering.</summary>
   let inline withClear
     (color: Color)
     (config: Camera3DConfig)
-    : Camera3DConfig =
-    {
-      config with
-          ClearColor = ValueSome color
-    }
+    : Camera3DConfig = {
+    config with
+        ClearColor = ValueSome color
+  }
 
   // ── Convenience Constructors ──
 

@@ -997,8 +997,11 @@ type ChangeableList<'T>(initial: seq<'T>) =
     while trimming do
       if
         suffix < limit - prefix
-        && EqualityComparer<'T>.Default
-          .Equals(data[oldCount - 1 - suffix], newData[newCount - 1 - suffix])
+        && EqualityComparer<'T>
+            .Default.Equals(
+              data[oldCount - 1 - suffix],
+              newData[newCount - 1 - suffix]
+            )
       then
         suffix <- suffix + 1
       else

@@ -1491,7 +1491,8 @@ module internal ShadowPass =
                     // the bonePaletteGroup constant array on DX12 (null paletteTex).
                     if isNull paletteTex then
                       if
-                        res.GroupPaletteScratch.Length < PaletteGroup.MaxMatricesDepth
+                        res.GroupPaletteScratch.Length <
+                          PaletteGroup.MaxMatricesDepth
                       then
                         res.GroupPaletteScratch <-
                           Array.zeroCreate PaletteGroup.MaxMatricesDepth

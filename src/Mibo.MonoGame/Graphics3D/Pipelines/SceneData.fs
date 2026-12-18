@@ -339,7 +339,8 @@ type PaletteChunkCache() =
       Matrix[],
       int * int * struct (int * int * Texture2D)[]
      >(
-      { new System.Collections.Generic.IEqualityComparer<Matrix[]> with
+      {
+        new System.Collections.Generic.IEqualityComparer<Matrix[]> with
           member _.Equals(a, b) = obj.ReferenceEquals(a, b)
 
           member _.GetHashCode(a) =
@@ -423,7 +424,8 @@ type InstanceWorldCache() =
   // transforms array → (count, pool slot), keyed by reference identity.
   let memo =
     System.Collections.Generic.Dictionary<Matrix[], int * int>(
-      { new System.Collections.Generic.IEqualityComparer<Matrix[]> with
+      {
+        new System.Collections.Generic.IEqualityComparer<Matrix[]> with
           member _.Equals(a, b) = obj.ReferenceEquals(a, b)
 
           member _.GetHashCode(a) =

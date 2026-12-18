@@ -47,9 +47,11 @@ let private ctxFromPairs meshCount =
 let private ctxFromTriples triples =
   let getMeshesMaterialAndShader
     : int
-        -> struct (PrimitiveMesh *
-        Material3D *
-        Microsoft.Xna.Framework.Graphics.Effect voption)[] =
+        -> struct (
+          PrimitiveMesh *
+          Material3D *
+          Microsoft.Xna.Framework.Graphics.Effect voption
+        )[] =
     fun _ -> triples
 
   InstancedRenderContext<int, int>(
@@ -71,14 +73,13 @@ let private singleCellGrid value =
 
 let private partFor
   (vertexOffset: int, startIndex: int, bone: Matrix)
-  : ModelPart =
-  {
-    Mesh = dummyMesh()
-    VertexOffset = vertexOffset
-    StartIndex = startIndex
-    Bone = bone
-    Material = dummyMat()
-  }
+  : ModelPart = {
+  Mesh = dummyMesh()
+  VertexOffset = vertexOffset
+  StartIndex = startIndex
+  Bone = bone
+  Material = dummyMat()
+}
 
 let private ctxFromParts(parts: ModelPart[]) =
   InstancedRenderContext<int, int>(
@@ -161,7 +162,11 @@ let tests =
       let ctx = ctxFromPairs 1
       let grid = singleCellGrid 0
 
-      ctx.RenderInstancedWithEffect(buf, grid, fun _ -> ValueSome(dummyEffect()))
+      ctx.RenderInstancedWithEffect(
+        buf,
+        grid,
+        fun _ -> ValueSome(dummyEffect())
+      )
 
       Expect.equal buf.Count 3 "begin + draw + end"
       Expect.equal (cmdSequence buf) [| "begin"; "draw"; "end" |] "key scope"
@@ -230,7 +235,11 @@ let tests =
       let ctx = ctxFromParts parts
       let grid = singleCellGrid 0
 
-      ctx.RenderInstancedWithEffect(buf, grid, fun _ -> ValueSome(dummyEffect()))
+      ctx.RenderInstancedWithEffect(
+        buf,
+        grid,
+        fun _ -> ValueSome(dummyEffect())
+      )
 
       Expect.equal buf.Count 4 "begin + draw + draw + end"
 

@@ -171,17 +171,16 @@ module Animation3DState =
     match state.Clips.ClipNames.TryGetValue(clipName) with
     | false, _ -> state
     | true, idx when idx = state.CurrentClipIndex && not state.Finished -> state
-    | true, idx ->
-        {
-          state with
-              CurrentClipIndex = idx
-              CurrentFrame = 0.0f
-              Finished = false
-              BlendTargetIndex = -1
-              BlendTargetFrame = 0.0f
-              BlendProgress = 0.0f
-              BlendDuration = 0.0f
-        }
+    | true, idx -> {
+        state with
+            CurrentClipIndex = idx
+            CurrentFrame = 0.0f
+            Finished = false
+            BlendTargetIndex = -1
+            BlendTargetFrame = 0.0f
+            BlendProgress = 0.0f
+            BlendDuration = 0.0f
+      }
 
   /// <summary>
   /// Play by clip index (zero string allocation).
@@ -232,14 +231,13 @@ module Animation3DState =
     | true, idx when idx = state.CurrentClipIndex && state.BlendTargetIndex < 0 ->
       state
     | true, idx when idx = state.BlendTargetIndex -> state
-    | true, idx ->
-        {
-          state with
-              BlendTargetIndex = idx
-              BlendTargetFrame = 0.0f
-              BlendProgress = 0.0f
-              BlendDuration = if duration > 0.0f then duration else 0.001f
-        }
+    | true, idx -> {
+        state with
+            BlendTargetIndex = idx
+            BlendTargetFrame = 0.0f
+            BlendProgress = 0.0f
+            BlendDuration = if duration > 0.0f then duration else 0.001f
+      }
 
   /// <summary>Start blending to a target animation by clip index.</summary>
   let blendToByIndex
@@ -381,12 +379,10 @@ module Animation3DState =
   let inline withSpeed
     (speed: float32)
     (state: Animation3DState)
-    : Animation3DState =
-    { state with Speed = speed }
+    : Animation3DState = { state with Speed = speed }
 
   /// <summary>Set whether the current clip loops.</summary>
   let inline withLoop
     (loop: bool)
     (state: Animation3DState)
-    : Animation3DState =
-    { state with Loop = loop }
+    : Animation3DState = { state with Loop = loop }

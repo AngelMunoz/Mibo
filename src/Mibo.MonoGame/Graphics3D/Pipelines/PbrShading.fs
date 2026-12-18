@@ -449,7 +449,7 @@ type internal PbrResources() =
   member val InstancedTechniques: System.Collections.Generic.Dictionary<
     Effect,
     EffectTechnique
-   > =
+                                   > =
     System.Collections.Generic.Dictionary<Effect, EffectTechnique>() with get, set
 
   /// <summary>The effect's <c>Instanced</c> technique when it opts into instancing; null
@@ -470,7 +470,7 @@ type internal PbrResources() =
   member val SkinnedInstancedTechniques: System.Collections.Generic.Dictionary<
     Effect,
     EffectTechnique
-   > =
+                                          > =
     System.Collections.Generic.Dictionary<Effect, EffectTechnique>() with get, set
 
   /// <summary>The effect's <c>SkinnedInstanced</c> technique when it opts into skinned

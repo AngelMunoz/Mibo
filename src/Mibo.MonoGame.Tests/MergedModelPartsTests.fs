@@ -7,16 +7,15 @@ let private planMerge = MergedModelParts.planMerge
 
 let private desc
   (transform, declaration, texture, isSkinned, vertexCount, indexCount, needs32)
-  : MergePartDesc =
-  {
-    TransformId = transform
-    DeclarationId = declaration
-    TextureId = texture
-    IsSkinned = isSkinned
-    VertexCount = vertexCount
-    IndexCount = indexCount
-    SourceNeeds32Bit = needs32
-  }
+  : MergePartDesc = {
+  TransformId = transform
+  DeclarationId = declaration
+  TextureId = texture
+  IsSkinned = isSkinned
+  VertexCount = vertexCount
+  IndexCount = indexCount
+  SourceNeeds32Bit = needs32
+}
 
 /// Six parts like the sample mannequin: one parent-bone world, one declaration,
 /// one texture.

@@ -776,16 +776,16 @@ let renderBuffer3DTests =
       buf.Add(Command3D.drawLine3D v3c v3a (Color(100uy, 255uy, 0uy, 255uy))) // R=100
 
       // Sort by color R channel descending: R=255 first, R=100, R=50 last
-      let comparer =
-        { new System.Collections.Generic.IComparer<Command3D> with
-            member _.Compare(a, b) =
-              let getColor cmd =
-                match cmd with
-                | Command3D.DrawLine3D(_, _, c) -> int c.R
-                | _ -> 0
+      let comparer = {
+        new System.Collections.Generic.IComparer<Command3D> with
+          member _.Compare(a, b) =
+            let getColor cmd =
+              match cmd with
+              | Command3D.DrawLine3D(_, _, c) -> int c.R
+              | _ -> 0
 
-              -(getColor a - getColor b) // descending
-        }
+            -(getColor a - getColor b) // descending
+      }
 
       buf.Sort(comparer)
 
@@ -802,10 +802,10 @@ let renderBuffer3DTests =
     test "Sort on empty buffer does not crash" {
       use buf = new RenderBuffer3D()
 
-      let comparer =
-        { new System.Collections.Generic.IComparer<Command3D> with
-            member _.Compare(_, _) = 0
-        }
+      let comparer = {
+        new System.Collections.Generic.IComparer<Command3D> with
+          member _.Compare(_, _) = 0
+      }
 
       buf.Sort(comparer)
       Expect.equal buf.Count 0 "Count should still be 0"

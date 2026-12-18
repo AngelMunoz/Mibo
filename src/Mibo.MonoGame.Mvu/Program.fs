@@ -108,20 +108,19 @@ module MonoGameProgram =
   let withBank
     (bank: BankEntry list)
     (program: MonoGameProgram<'Model, 'Msg>)
-    : MonoGameProgram<'Model, 'Msg> =
-    {
-      program with
-          Program =
-            program.Program
-            |> Program.withServiceRegistration(fun ctx ->
-              match GameContext.tryGetService<AudioService> ctx with
-              | ValueSome audio ->
-                for entry in bank do
-                  match entry with
-                  | Sound(key, source) -> audio.RegisterSound(key, source)
-                  | Music(key, source) -> audio.RegisterMusic(key, source)
-              | ValueNone -> ())
-    }
+    : MonoGameProgram<'Model, 'Msg> = {
+    program with
+        Program =
+          program.Program
+          |> Program.withServiceRegistration(fun ctx ->
+            match GameContext.tryGetService<AudioService> ctx with
+            | ValueSome audio ->
+              for entry in bank do
+                match entry with
+                | Sound(key, source) -> audio.RegisterSound(key, source)
+                | Music(key, source) -> audio.RegisterMusic(key, source)
+            | ValueNone -> ())
+  }
 
   /// <summary>
   /// Wraps a Core <see cref="T:Mibo.Elmish.Program`2"/> into a
@@ -130,8 +129,7 @@ module MonoGameProgram =
   /// </summary>
   let ofProgram
     (program: Program<'Model, 'Msg>)
-    : MonoGameProgram<'Model, 'Msg> =
-    { Program = program; DeviceConfig = [] }
+    : MonoGameProgram<'Model, 'Msg> = { Program = program; DeviceConfig = [] }
 
   /// <summary>
   /// Adds a device-level configuration callback that receives the <c>Game</c>
@@ -162,11 +160,10 @@ module MonoGameProgram =
   let withConfig
     (configure: Game * GraphicsDeviceManager -> unit)
     (program: MonoGameProgram<'Model, 'Msg>)
-    : MonoGameProgram<'Model, 'Msg> =
-    {
-      program with
-          DeviceConfig = configure :: program.DeviceConfig
-    }
+    : MonoGameProgram<'Model, 'Msg> = {
+    program with
+        DeviceConfig = configure :: program.DeviceConfig
+  }
 
   /// <summary>
   /// Configures the game to register an <see cref="T:Mibo.Input.IInputMapper`1"/> service

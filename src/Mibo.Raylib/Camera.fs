@@ -136,21 +136,19 @@ module Camera2D =
   let inline withViewport
     (viewport: Raylib_cs.Rectangle)
     (config: Camera2DConfig)
-    : Camera2DConfig =
-    {
-      config with
-          Viewport = ValueSome viewport
-    }
+    : Camera2DConfig = {
+    config with
+        Viewport = ValueSome viewport
+  }
 
   /// <summary>Clear with this color before rendering.</summary>
   let inline withClear
     (color: Color)
     (config: Camera2DConfig)
-    : Camera2DConfig =
-    {
-      config with
-          ClearColor = ValueSome color
-    }
+    : Camera2DConfig = {
+    config with
+        ClearColor = ValueSome color
+  }
 
   /// <summary>Split-screen left half. Clears with given color.</summary>
   let inline splitScreenLeft
@@ -340,21 +338,19 @@ module Camera3D =
   let inline withViewport
     (viewport: Raylib_cs.Rectangle)
     (config: Camera3DConfig)
-    : Camera3DConfig =
-    {
-      config with
-          Viewport = ValueSome viewport
-    }
+    : Camera3DConfig = {
+    config with
+        Viewport = ValueSome viewport
+  }
 
   /// <summary>Clear with this color before rendering.</summary>
   let inline withClear
     (color: Color)
     (config: Camera3DConfig)
-    : Camera3DConfig =
-    {
-      config with
-          ClearColor = ValueSome color
-    }
+    : Camera3DConfig = {
+    config with
+        ClearColor = ValueSome color
+  }
 
   // ── Convenience Constructors ──
 

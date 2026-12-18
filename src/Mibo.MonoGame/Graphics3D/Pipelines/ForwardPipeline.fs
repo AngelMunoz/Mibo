@@ -342,18 +342,18 @@ type ForwardPipelineBase
 
   // Cached far-to-near comparer for the transparent sort — one object for the pipeline
   // lifetime, no per-frame allocation (List.Sort with a comparer sorts in place).
-  let transparentComparer: IComparer<TransparentEntry> =
-    { new IComparer<TransparentEntry> with
-        member _.Compare(a, b) =
-          let dist(e: TransparentEntry) =
-            match e with
-            | TransparentEntry.SingleDraw d -> d.DistanceSq
-            | TransparentEntry.InstancedDraw d -> d.DistanceSq
-            | TransparentEntry.SkinnedInstanceDraw d -> d.DistanceSq
-            | TransparentEntry.SkinnedInstancedCommand d -> d.DistanceSq
+  let transparentComparer: IComparer<TransparentEntry> = {
+    new IComparer<TransparentEntry> with
+      member _.Compare(a, b) =
+        let dist(e: TransparentEntry) =
+          match e with
+          | TransparentEntry.SingleDraw d -> d.DistanceSq
+          | TransparentEntry.InstancedDraw d -> d.DistanceSq
+          | TransparentEntry.SkinnedInstanceDraw d -> d.DistanceSq
+          | TransparentEntry.SkinnedInstancedCommand d -> d.DistanceSq
 
-          (dist b).CompareTo(dist a)
-    }
+        (dist b).CompareTo(dist a)
+  }
 
   // Shadow pass: all shadow state (atlas, depth effect + params, origin, raster, pooled
   // caster/skinned/scratch arrays, per-light slot mappings, frustum, bone palette) is owned
@@ -1940,7 +1940,7 @@ type ForwardPipelineBase
             Context = gameCtx
           }
 
-          actions[i]ppCtx
+          actions[i] ppCtx
 
           if not isLast then
             src <- dst

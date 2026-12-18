@@ -149,19 +149,19 @@ let tests =
         let sub1 =
           Active(
             SubId.ofString "1",
-            fun _ ->
-              { new System.IDisposable with
-                  member _.Dispose() = ()
-              }
+            fun _ -> {
+              new System.IDisposable with
+                member _.Dispose() = ()
+            }
           )
 
         let sub2 =
           Active(
             SubId.ofString "2",
-            fun _ ->
-              { new System.IDisposable with
-                  member _.Dispose() = ()
-              }
+            fun _ -> {
+              new System.IDisposable with
+                member _.Dispose() = ()
+            }
           )
 
         let batched = Sub.batch2(sub1, sub2)
@@ -175,19 +175,19 @@ let tests =
         let subA =
           Active(
             SubId.ofString "A",
-            fun _ ->
-              { new System.IDisposable with
-                  member _.Dispose() = ()
-              }
+            fun _ -> {
+              new System.IDisposable with
+                member _.Dispose() = ()
+            }
           )
 
         let subB =
           Active(
             SubId.ofString "B",
-            fun _ ->
-              { new System.IDisposable with
-                  member _.Dispose() = ()
-              }
+            fun _ -> {
+              new System.IDisposable with
+                member _.Dispose() = ()
+            }
           )
 
         let batched = Sub.batch [ subA; Sub.batch [ subB ] ]

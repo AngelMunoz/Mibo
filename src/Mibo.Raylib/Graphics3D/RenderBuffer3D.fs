@@ -143,8 +143,8 @@ type RenderBuffer3D([<Struct>] ?capacity: int) =
   /// </summary>
   member _.ReleaseRentedArrays() =
     for arr in rentedArrays do
-      ArrayPool<System.Numerics.Matrix4x4>.Shared
-        .Return(arr, clearArray = false)
+      ArrayPool<System.Numerics.Matrix4x4>
+        .Shared.Return(arr, clearArray = false)
 
     rentedArrays.Clear()
 

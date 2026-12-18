@@ -104,14 +104,13 @@ module AllocMeasurement =
     (warmupFrames: int)
     (measuredFrames: int)
     (totalBytes: int64)
-    : AllocMeasurement =
-    {
-      WarmupFrames = warmupFrames
-      MeasuredFrames = measuredFrames
-      TotalBytes = totalBytes
-      BytesPerFrame =
-        if measuredFrames > 0 then
-          totalBytes / int64 measuredFrames
-        else
-          0L
-    }
+    : AllocMeasurement = {
+    WarmupFrames = warmupFrames
+    MeasuredFrames = measuredFrames
+    TotalBytes = totalBytes
+    BytesPerFrame =
+      if measuredFrames > 0 then
+        totalBytes / int64 measuredFrames
+      else
+        0L
+  }

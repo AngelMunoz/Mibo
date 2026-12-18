@@ -265,7 +265,8 @@ module internal InputMapperDeltas =
 
         emit(doBuild pressed released))
 
-    { new IDisposable with
+    {
+      new IDisposable with
         member _.Dispose() =
           subKey.Dispose()
           subMouse.Dispose()

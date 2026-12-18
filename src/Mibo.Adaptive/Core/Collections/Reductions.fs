@@ -47,13 +47,12 @@ module AdaptiveReduction =
   let inline mapOut
     ([<InlineIfLambda>] mapping: 'v -> 'w)
     (reduction: AdaptiveReduction<'a, 's, 'v>)
-    : AdaptiveReduction<'a, 's, 'w> =
-    {
-      seed = reduction.seed
-      add = reduction.add
-      sub = reduction.sub
-      view = fun s -> mapping(reduction.view s)
-    }
+    : AdaptiveReduction<'a, 's, 'w> = {
+    seed = reduction.seed
+    add = reduction.add
+    sub = reduction.sub
+    view = fun s -> mapping(reduction.view s)
+  }
 
   /// <summary>
   /// Composes two reductions over the same element in parallel (FDA
@@ -63,20 +62,19 @@ module AdaptiveReduction =
   let inline par
     (left: AdaptiveReduction<'a, 's, 'v>)
     (right: AdaptiveReduction<'a, 't, 'w>)
-    : AdaptiveReduction<'a, 's * 't, 'v * 'w> =
-    {
-      seed = (left.seed, right.seed)
-      add = fun (s, t) a -> (left.add s a, right.add t a)
-      sub =
-        fun (s, t) a ->
-          match left.sub s a with
-          | ValueSome s' ->
-            match right.sub t a with
-            | ValueSome t' -> ValueSome(s', t')
-            | ValueNone -> ValueNone
+    : AdaptiveReduction<'a, 's * 't, 'v * 'w> = {
+    seed = (left.seed, right.seed)
+    add = fun (s, t) a -> (left.add s a, right.add t a)
+    sub =
+      fun (s, t) a ->
+        match left.sub s a with
+        | ValueSome s' ->
+          match right.sub t a with
+          | ValueSome t' -> ValueSome(s', t')
           | ValueNone -> ValueNone
-      view = fun (s, t) -> (left.view s, right.view t)
-    }
+        | ValueNone -> ValueNone
+    view = fun (s, t) -> (left.view s, right.view t)
+  }
 
   /// <summary>
   /// Composes two reductions over the same element in parallel (FDA
@@ -86,20 +84,19 @@ module AdaptiveReduction =
   let inline structpar
     (left: AdaptiveReduction<'a, 's, 'v>)
     (right: AdaptiveReduction<'a, 't, 'w>)
-    : AdaptiveReduction<'a, struct ('s * 't), struct ('v * 'w)> =
-    {
-      seed = struct (left.seed, right.seed)
-      add = fun struct (s, t) a -> struct (left.add s a, right.add t a)
-      sub =
-        fun struct (s, t) a ->
-          match left.sub s a with
-          | ValueSome s' ->
-            match right.sub t a with
-            | ValueSome t' -> ValueSome(struct (s', t'))
-            | ValueNone -> ValueNone
+    : AdaptiveReduction<'a, struct ('s * 't), struct ('v * 'w)> = {
+    seed = struct (left.seed, right.seed)
+    add = fun struct (s, t) a -> struct (left.add s a, right.add t a)
+    sub =
+      fun struct (s, t) a ->
+        match left.sub s a with
+        | ValueSome s' ->
+          match right.sub t a with
+          | ValueSome t' -> ValueSome(struct (s', t'))
           | ValueNone -> ValueNone
-      view = fun struct (s, t) -> struct (left.view s, right.view t)
-    }
+        | ValueNone -> ValueNone
+    view = fun struct (s, t) -> struct (left.view s, right.view t)
+  }
 
   /// <summary>
   /// Maps the element side of a reduction (FDA <c>AdaptiveReduction.mapIn</c>
@@ -108,13 +105,12 @@ module AdaptiveReduction =
   let inline mapIn
     ([<InlineIfLambda>] mapping: 'a -> 'b)
     (reduction: AdaptiveReduction<'b, 's, 'v>)
-    : AdaptiveReduction<'a, 's, 'v> =
-    {
-      seed = reduction.seed
-      add = fun s a -> reduction.add s (mapping a)
-      sub = fun s a -> reduction.sub s (mapping a)
-      view = reduction.view
-    }
+    : AdaptiveReduction<'a, 's, 'v> = {
+    seed = reduction.seed
+    add = fun s a -> reduction.add s (mapping a)
+    sub = fun s a -> reduction.sub s (mapping a)
+    view = reduction.view
+  }
 
   /// <summary>Counts the elements (FDA <c>AdaptiveReduction.count</c> parity).</summary>
   let count<'a> : AdaptiveReduction<'a, int, int> = {
@@ -130,38 +126,35 @@ module AdaptiveReduction =
     (zero: 's)
     ([<InlineIfLambda>] add: 's -> 'a -> 's)
     (subtract: 's -> 'a -> 's)
-    : AdaptiveReduction<'a, 's, 's> =
-    {
-      seed = zero
-      add = add
-      sub = fun s a -> ValueSome(subtract s a)
-      view = id
-    }
+    : AdaptiveReduction<'a, 's, 's> = {
+    seed = zero
+    add = add
+    sub = fun s a -> ValueSome(subtract s a)
+    view = id
+  }
 
   /// <summary>A reduction whose subtract may fall back to a full recompute.</summary>
   let inline halfGroup
     (zero: 's)
     ([<InlineIfLambda>] add: 's -> 'a -> 's)
     (trySubtract: 's -> 'a -> 's voption)
-    : AdaptiveReduction<'a, 's, 's> =
-    {
-      seed = zero
-      add = add
-      sub = trySubtract
-      view = id
-    }
+    : AdaptiveReduction<'a, 's, 's> = {
+    seed = zero
+    add = add
+    sub = trySubtract
+    view = id
+  }
 
   /// <summary>A reduction that recomputes the whole state on every removal.</summary>
   let inline fold
     (zero: 's)
     ([<InlineIfLambda>] add: 's -> 'a -> 's)
-    : AdaptiveReduction<'a, 's, 's> =
-    {
-      seed = zero
-      add = add
-      sub = fun _ _ -> ValueNone
-      view = id
-    }
+    : AdaptiveReduction<'a, 's, 's> = {
+    seed = zero
+    add = add
+    sub = fun _ _ -> ValueNone
+    view = id
+  }
 
   /// <summary>Counts the elements for which the mapped value is true.</summary>
   let countPositive: AdaptiveReduction<bool, int, int> = {

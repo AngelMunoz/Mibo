@@ -101,20 +101,19 @@ module AdaptiveMonoGameProgram =
   let withBank
     (bank: BankEntry list)
     (program: AdaptiveMonoGameProgram<'Frame>)
-    : AdaptiveMonoGameProgram<'Frame> =
-    {
-      program with
-          Program =
-            program.Program
-            |> AdaptiveProgram.withServiceRegistration(fun ctx ->
-              match GameContext.tryGetService<AudioService> ctx with
-              | ValueSome audio ->
-                for entry in bank do
-                  match entry with
-                  | Sound(key, source) -> audio.RegisterSound(key, source)
-                  | Music(key, source) -> audio.RegisterMusic(key, source)
-              | ValueNone -> ())
-    }
+    : AdaptiveMonoGameProgram<'Frame> = {
+    program with
+        Program =
+          program.Program
+          |> AdaptiveProgram.withServiceRegistration(fun ctx ->
+            match GameContext.tryGetService<AudioService> ctx with
+            | ValueSome audio ->
+              for entry in bank do
+                match entry with
+                | Sound(key, source) -> audio.RegisterSound(key, source)
+                | Music(key, source) -> audio.RegisterMusic(key, source)
+            | ValueNone -> ())
+  }
 
   /// <summary>
   /// Wraps an <see cref="T:Mibo.Adaptive.AdaptiveProgram`1"/> into an
@@ -123,8 +122,7 @@ module AdaptiveMonoGameProgram =
   /// </summary>
   let ofProgram
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveMonoGameProgram<'Frame> =
-    { Program = program; DeviceConfig = [] }
+    : AdaptiveMonoGameProgram<'Frame> = { Program = program; DeviceConfig = [] }
 
   /// <summary>
   /// Adds a device-level configuration callback that receives the <c>Game</c>
@@ -146,8 +144,7 @@ module AdaptiveMonoGameProgram =
   let withConfig
     (configure: Game * GraphicsDeviceManager -> unit)
     (program: AdaptiveMonoGameProgram<'Frame>)
-    : AdaptiveMonoGameProgram<'Frame> =
-    {
-      program with
-          DeviceConfig = configure :: program.DeviceConfig
-    }
+    : AdaptiveMonoGameProgram<'Frame> = {
+    program with
+        DeviceConfig = configure :: program.DeviceConfig
+  }

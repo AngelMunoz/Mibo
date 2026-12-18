@@ -282,12 +282,11 @@ module AnimatedSprite =
     (animationName: string)
     (color: Color)
     (scale: float32)
-    : AnimatedSprite =
-    {
-      create sheet animationName with
-          Color = color
-          Scale = scale
-    }
+    : AnimatedSprite = {
+    create sheet animationName with
+        Color = color
+        Scale = scale
+  }
 
   /// <summary>Play an animation by name. Does string lookup only when actually changing.</summary>
   let play (animationName: string) (sprite: AnimatedSprite) : AnimatedSprite =
@@ -295,14 +294,13 @@ module AnimatedSprite =
     | false, _ -> sprite
     | true, idx when idx = sprite.AnimationIndex && not sprite.Finished ->
       sprite
-    | true, idx ->
-        {
-          sprite with
-              AnimationIndex = idx
-              CurrentFrame = 0
-              TimeInFrame = 0.0f
-              Finished = false
-        }
+    | true, idx -> {
+        sprite with
+            AnimationIndex = idx
+            CurrentFrame = 0
+            TimeInFrame = 0.0f
+            Finished = false
+      }
 
   /// <summary>
   /// Play by animation index (zero string allocation).
@@ -430,20 +428,17 @@ module AnimatedSprite =
   let inline withColor
     (color: Color)
     (sprite: AnimatedSprite)
-    : AnimatedSprite =
-    { sprite with Color = color }
+    : AnimatedSprite = { sprite with Color = color }
 
   let inline withScale
     (scale: float32)
     (sprite: AnimatedSprite)
-    : AnimatedSprite =
-    { sprite with Scale = scale }
+    : AnimatedSprite = { sprite with Scale = scale }
 
   let inline withRotation
     (rotation: float32)
     (sprite: AnimatedSprite)
-    : AnimatedSprite =
-    { sprite with Rotation = rotation }
+    : AnimatedSprite = { sprite with Rotation = rotation }
 
   let inline flipX(sprite: AnimatedSprite) : AnimatedSprite = {
     sprite with

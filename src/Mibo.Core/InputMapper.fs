@@ -177,12 +177,11 @@ module ActionState =
   let mergeEdges
     (current: ActionState<'Action>)
     (incoming: ActionState<'Action>)
-    : ActionState<'Action> =
-    {
-      incoming with
-          Started = Set.union current.Started incoming.Started
-          Released = Set.union current.Released incoming.Released
-    }
+    : ActionState<'Action> = {
+    incoming with
+        Started = Set.union current.Started incoming.Started
+        Released = Set.union current.Released incoming.Released
+  }
 
 /// <summary>
 /// Service interface for input mapping. The contract lives in Core; each backend

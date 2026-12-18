@@ -601,17 +601,16 @@ module SpriteState =
   /// <summary>Creates a sprite state with required fields. Defaults: Origin=Zero, Rotation=0, Color=White, Layer=0, NormalMap=None.</summary>
   let create
     (texture: Texture2D, dest: Rectangle, source: Rectangle)
-    : SpriteState =
-    {
-      Texture = texture
-      Dest = dest
-      Source = source
-      Origin = Vector2.Zero
-      Rotation = 0.0f
-      Color = Color.White
-      Layer = 0<RenderLayer>
-      NormalMap = ValueNone
-    }
+    : SpriteState = {
+    Texture = texture
+    Dest = dest
+    Source = source
+    Origin = Vector2.Zero
+    Rotation = 0.0f
+    Color = Color.White
+    Layer = 0<RenderLayer>
+    NormalMap = ValueNone
+  }
 
   let inline withOrigin (v: Vector2) (s: SpriteState) = { s with Origin = v }
 
@@ -638,16 +637,15 @@ module TextState =
   /// <summary>Creates a text state with required fields. Defaults: FontSize=20, Spacing=1, Color=White, Layer=0.</summary>
   let create
     (font: Font, text: string, position: Vector2)
-    : Command2D.TextState =
-    {
-      Font = font
-      Text = text
-      Position = position
-      FontSize = 20.0f
-      Spacing = 1.0f
-      Color = Color.White
-      Layer = 0<RenderLayer>
-    }
+    : Command2D.TextState = {
+    Font = font
+    Text = text
+    Position = position
+    FontSize = 20.0f
+    Spacing = 1.0f
+    Color = Color.White
+    Layer = 0<RenderLayer>
+  }
 
   let inline withFontSize (v: float32) (s: Command2D.TextState) = {
     s with

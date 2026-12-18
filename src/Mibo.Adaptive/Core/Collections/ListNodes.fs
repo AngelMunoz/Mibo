@@ -307,14 +307,14 @@ type AppendListNode<'T>(left: IAdaptiveList<'T>, right: IAdaptiveList<'T>) =
   let mutable leftSink: obj = null
   let mutable rightSink: obj = null
 
-  member private this.CreateSink(source: byte) =
-    { new IListDeltaSink<'T> with
-        member _.OnDeltas(ops: ListOp<'T>[], opCnt: int) =
-          if not disposed then
-            this.JournalAppend(ops, opCnt, source)
-            version <- version + 1L
-            GraphContext.Default.BumpWriteGeneration()
-    }
+  member private this.CreateSink(source: byte) = {
+    new IListDeltaSink<'T> with
+      member _.OnDeltas(ops: ListOp<'T>[], opCnt: int) =
+        if not disposed then
+          this.JournalAppend(ops, opCnt, source)
+          version <- version + 1L
+          GraphContext.Default.BumpWriteGeneration()
+  }
 
   member private this.Register() =
     leftSink <- box(this.CreateSink 0uy)

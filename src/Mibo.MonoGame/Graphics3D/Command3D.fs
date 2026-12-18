@@ -49,16 +49,15 @@ module Billboard3D =
     (position: Vector3)
     (size: Vector2)
     (color: Color)
-    : Billboard3D =
-    {
-      Texture = texture
-      Position = position
-      Size = size
-      Color = color
-      Rotation = 0.0f
-      SourceRect = Rectangle.Empty
-      Blend = BlendMode.AlphaBlend
-    }
+    : Billboard3D = {
+    Texture = texture
+    Position = position
+    Size = size
+    Color = color
+    Rotation = 0.0f
+    SourceRect = Rectangle.Empty
+    Blend = BlendMode.AlphaBlend
+  }
 
 /// <summary>
 /// Optional material override for <see cref="M:Mibo.Elmish.Graphics3D.Command3D.DrawModelWith"/> /
