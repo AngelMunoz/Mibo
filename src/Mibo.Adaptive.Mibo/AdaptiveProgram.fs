@@ -363,11 +363,10 @@ module AdaptiveSub =
     (id: SubId)
     (source: IObservable<'T>)
     ([<InlineIfLambda>] handler: SubPosting -> 'T -> unit)
-    : AdaptiveSub =
-    {
-      Id = id
-      Attach = fun posting -> source.Subscribe(handler posting)
-    }
+    : AdaptiveSub = {
+    Id = id
+    Attach = fun posting -> source.Subscribe(handler posting)
+  }
 
   /// <summary>
   /// Builds a subscription that ticks on a timer: the handler receives the
@@ -382,21 +381,21 @@ module AdaptiveSub =
     (id: SubId)
     (interval: TimeSpan)
     ([<InlineIfLambda>] tick: SubPosting -> unit)
-    : AdaptiveSub =
-    {
-      Id = id
-      Attach =
-        fun posting ->
-          let timer = new Timers.Timer(interval.TotalMilliseconds)
-          timer.Elapsed.Add(fun _ -> tick posting)
-          timer.Start()
+    : AdaptiveSub = {
+    Id = id
+    Attach =
+      fun posting ->
+        let timer = new Timers.Timer(interval.TotalMilliseconds)
+        timer.Elapsed.Add(fun _ -> tick posting)
+        timer.Start()
 
-          { new IDisposable with
-              member _.Dispose() =
-                timer.Stop()
-                timer.Dispose()
-          }
-    }
+        {
+          new IDisposable with
+            member _.Dispose() =
+              timer.Stop()
+              timer.Dispose()
+        }
+  }
 
 /// <summary>The result of building an adaptive program's graph.</summary>
 [<Struct>]
@@ -479,8 +478,7 @@ module AdaptiveInit =
     ([<InlineIfLambda>] subscribe:
       AdaptiveFrameContext -> amap<SubId, AdaptiveSub>)
     (init: AdaptiveInit<'Frame>)
-    : AdaptiveInit<'Frame> =
-    { init with Subscriptions = subscribe }
+    : AdaptiveInit<'Frame> = { init with Subscriptions = subscribe }
 
   /// <summary>
   /// Appends a list of disposables to the init. The disposables are released
@@ -489,11 +487,10 @@ module AdaptiveInit =
   let inline withDisposables
     (disposables: IDisposable list)
     (init: AdaptiveInit<'Frame>)
-    : AdaptiveInit<'Frame> =
-    {
-      init with
-          Disposables = init.Disposables @ disposables
-    }
+    : AdaptiveInit<'Frame> = {
+    init with
+        Disposables = init.Disposables @ disposables
+  }
 
   /// <summary>
   /// Adds a single disposable to the init. The disposable is released when the
@@ -502,11 +499,10 @@ module AdaptiveInit =
   let inline withDisposable
     (disposable: IDisposable)
     (init: AdaptiveInit<'Frame>)
-    : AdaptiveInit<'Frame> =
-    {
-      init with
-          Disposables = disposable :: init.Disposables
-    }
+    : AdaptiveInit<'Frame> = {
+    init with
+        Disposables = disposable :: init.Disposables
+  }
 
 /// <summary>
 /// Fixed-step configuration for an adaptive program — the adaptive counterpart
@@ -669,12 +665,12 @@ module AdaptiveProgram =
   /// </summary>
   let inline observe
     ([<InlineIfLambda>] onNext: struct (GameContext * 'Frame * GameTime) -> unit)
-    : IObserver<struct (GameContext * 'Frame * GameTime)> =
-    { new IObserver<struct (GameContext * 'Frame * GameTime)> with
-        member _.OnNext value = onNext value
-        member _.OnError _ = ()
-        member _.OnCompleted() = ()
-    }
+    : IObserver<struct (GameContext * 'Frame * GameTime)> = {
+    new IObserver<struct (GameContext * 'Frame * GameTime)> with
+      member _.OnNext value = onNext value
+      member _.OnError _ = ()
+      member _.OnCompleted() = ()
+  }
 
   /// <summary>
   /// Creates a new adaptive program with the given <c>Init</c> and
@@ -692,26 +688,24 @@ module AdaptiveProgram =
   let inline mkProgram
     ([<InlineIfLambda>] init: AdaptiveFrameContext -> AdaptiveInit<'Frame>)
     ([<InlineIfLambda>] update: AdaptiveContext -> GameTime -> unit)
-    : AdaptiveProgram<'Frame> =
-    {
-      Init = init
-      Update = update
-      Observers = []
-      Config = []
-      Renderers = []
-      ServiceRegistrations = []
-      AssetsBasePath = ValueNone
-      FixedStep = ValueNone
-      HasInput = false
-      Profiler = ValueNone
-    }
+    : AdaptiveProgram<'Frame> = {
+    Init = init
+    Update = update
+    Observers = []
+    Config = []
+    Renderers = []
+    ServiceRegistrations = []
+    AssetsBasePath = ValueNone
+    FixedStep = ValueNone
+    HasInput = false
+    Profiler = ValueNone
+  }
 
   /// <summary>Sets the per-frame phase of the program.</summary>
   let inline withUpdate
     ([<InlineIfLambda>] update: AdaptiveContext -> GameTime -> unit)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    { program with Update = update }
+    : AdaptiveProgram<'Frame> = { program with Update = update }
 
   /// <summary>
   /// Adds an observer factory to the program. Observers receive the forced
@@ -721,11 +715,10 @@ module AdaptiveProgram =
     ([<InlineIfLambda>] factory:
       unit -> IObserver<struct (GameContext * 'Frame * GameTime)>)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    {
-      program with
-          Observers = factory :: program.Observers
-    }
+    : AdaptiveProgram<'Frame> = {
+    program with
+        Observers = factory :: program.Observers
+  }
 
   /// <summary>
   /// Configure game settings (resolution, title, framerate). The callback
@@ -735,11 +728,10 @@ module AdaptiveProgram =
   let inline withConfig
     ([<InlineIfLambda>] configure: GameConfig -> GameConfig)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    {
-      program with
-          Config = configure :: program.Config
-    }
+    : AdaptiveProgram<'Frame> = {
+    program with
+        Config = configure :: program.Config
+  }
 
   /// <summary>
   /// Adds a renderer factory to the program. Renderers are called each frame to
@@ -748,11 +740,10 @@ module AdaptiveProgram =
   let inline withRenderer
     ([<InlineIfLambda>] factory: unit -> IRenderer<'Frame>)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    {
-      program with
-          Renderers = factory :: program.Renderers
-    }
+    : AdaptiveProgram<'Frame> = {
+    program with
+        Renderers = factory :: program.Renderers
+  }
 
   /// <summary>
   /// Turns off the Windows accessibility shortcuts (Sticky Keys, Filter Keys,
@@ -786,11 +777,10 @@ module AdaptiveProgram =
   let inline withProfiler
     (profiler: FrameProfiler)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    {
-      program with
-          Profiler = ValueSome profiler
-    }
+    : AdaptiveProgram<'Frame> = {
+    program with
+        Profiler = ValueSome profiler
+  }
 
   /// <summary>
   /// Appends a service-registration callback invoked by the windowed hosts
@@ -800,11 +790,10 @@ module AdaptiveProgram =
   let inline withServiceRegistration
     ([<InlineIfLambda>] register: GameContext -> unit)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    {
-      program with
-          ServiceRegistrations = register :: program.ServiceRegistrations
-    }
+    : AdaptiveProgram<'Frame> = {
+    program with
+        ServiceRegistrations = register :: program.ServiceRegistrations
+  }
 
   /// <summary>
   /// Configures a base path for asset loading.
@@ -812,11 +801,10 @@ module AdaptiveProgram =
   let inline withAssetsBasePath
     (basePath: string)
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    {
-      program with
-          AssetsBasePath = ValueSome basePath
-    }
+    : AdaptiveProgram<'Frame> = {
+    program with
+        AssetsBasePath = ValueSome basePath
+  }
 
   /// <summary>
   /// Enables a framework-managed fixed timestep. When enabled, the runner
@@ -850,8 +838,7 @@ module AdaptiveProgram =
   /// </remarks>
   let inline withInput
     (program: AdaptiveProgram<'Frame>)
-    : AdaptiveProgram<'Frame> =
-    { program with HasInput = true }
+    : AdaptiveProgram<'Frame> = { program with HasInput = true }
 
 namespace Mibo.Input
 

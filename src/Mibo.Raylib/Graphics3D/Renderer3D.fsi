@@ -1,0 +1,88 @@
+namespace Mibo.Elmish.Graphics3D
+
+open System
+open Raylib_cs
+open Mibo.Elmish
+
+/// <summary>Configuration for the <see cref="T:Mibo.Elmish.Graphics3D.Renderer3D`1"/>.</summary>
+[<NoComparison>]
+[<Struct>]
+type Renderer3DConfig = {
+  /// <summary>
+  /// Background clear color applied before rendering commands.
+  /// <see cref="F:Microsoft.FSharp.Core.ValueOption`1.ValueNone"/> skips clearing entirely,
+  /// which is useful when composing multiple renderers (e.g., 2D overlay on 3D scene).
+  /// <see cref="F:Microsoft.FSharp.Core.ValueOption`1.ValueSome"/> clears with the specified color.
+  /// </summary>
+  ClearColor: Color voption
+}
+
+/// <summary>Convenience values and functions for <see cref="T:Mibo.Elmish.Graphics3D.Renderer3DConfig"/>.</summary>
+module Renderer3DConfig =
+  /// <summary>
+  /// Default configuration: black clear color.
+  /// </summary>
+  val defaults: Renderer3DConfig
+  /// <summary>
+  /// Configuration that skips clearing the background.
+  /// Use when this renderer composites on top of another renderer's output.
+  /// </summary>
+  val noClear: Renderer3DConfig
+
+/// <summary>
+/// A deferred 3D renderer that accumulates commands each frame and executes them
+/// through a pluggable <see cref="T:Mibo.Elmish.Graphics3D.IRenderPipeline3D"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Commands are accumulated each frame via the <c>view</c> function into a
+/// <see cref="T:Mibo.Elmish.Graphics3D.RenderBuffer3D"/>, then passed to the pipeline
+/// for execution. The renderer owns the buffer and render target pool lifecycle;
+/// the pipeline owns pass order, shader binding, and lighting math.
+/// </para>
+/// <para>
+/// Register via <c>Program.withRenderer</c>:
+/// <code lang="fsharp">
+/// Program.mkProgram init update view
+/// |> Program.withRenderer(fun () -> Renderer3D.create pipeline view)
+/// </code>
+/// </para>
+/// </remarks>
+/// <typeparam name="Model">The application model type, passed to the view function.</typeparam>
+type Renderer3D<'Model> =
+  new:
+    view: (GameContext -> 'Model -> RenderBuffer3D -> unit) *
+    pipeline: IRenderPipeline3D *
+    config: Renderer3DConfig ->
+      Renderer3D<'Model>
+
+  interface IRenderer<'Model>
+  interface IDisposable
+
+/// <summary>Convenience constructors for <see cref="T:Mibo.Elmish.Graphics3D.Renderer3D`1"/>.</summary>
+module Renderer3D =
+  /// <summary>
+  /// Creates a renderer with default configuration (black clear color).
+  /// </summary>
+  /// <param name="pipeline">The 3D rendering pipeline that interprets commands.</param>
+  /// <param name="view">
+  /// The view function that populates the render buffer each frame.
+  /// </param>
+  val create:
+    pipeline: IRenderPipeline3D ->
+    view: (GameContext -> 'Model -> RenderBuffer3D -> unit) ->
+      IRenderer<'Model>
+
+  /// <summary>
+  /// Creates a renderer with custom configuration.
+  /// </summary>
+  /// <param name="config">The renderer configuration.</param>
+  /// <param name="pipeline">The 3D rendering pipeline that interprets commands.</param>
+  /// <param name="view">
+  /// The view function that populates the render buffer each frame.
+  /// </param>
+  val createWith:
+    config: Renderer3DConfig ->
+    pipeline: IRenderPipeline3D ->
+    view: (GameContext -> 'Model -> RenderBuffer3D -> unit) ->
+      IRenderer<'Model>

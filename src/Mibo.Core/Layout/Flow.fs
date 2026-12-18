@@ -1449,13 +1449,13 @@ module Flow =
 
     let wFixed =
       cols
-      |> Array.sumBy (function
+      |> Array.sumBy(function
         | Fixed v -> max 0 v
         | _ -> 0)
 
     let hFixed =
       rows
-      |> Array.sumBy (function
+      |> Array.sumBy(function
         | Fixed v -> max 0 v
         | _ -> 0)
 

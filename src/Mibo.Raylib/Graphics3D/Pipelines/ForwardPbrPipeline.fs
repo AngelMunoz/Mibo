@@ -704,7 +704,8 @@ module internal ShadowPassHelpers =
 
           // Per-submesh opacity from the model's native materials (Color.A / 255).
           if
-            (NativePtr.get raylibMat.Maps (int MaterialMapIndex.Albedo)).Color.A = 255uy
+            (NativePtr.get raylibMat.Maps (int MaterialMapIndex.Albedo)).Color.A =
+              255uy
           then
             ensureMesh(meshCount + 1)
 
@@ -2701,17 +2702,17 @@ type ForwardPipelineBase
 
   // Cached far-to-near comparer for the transparent sort — one object for the pipeline
   // lifetime, no per-frame allocation (List.Sort with a comparer sorts in place).
-  let transparentComparer: IComparer<TransparentEntry> =
-    { new IComparer<TransparentEntry> with
-        member _.Compare(a, b) =
-          let dist(e: TransparentEntry) =
-            match e with
-            | TransparentEntry.SingleDraw d -> d.DistanceSq
-            | TransparentEntry.InstancedDraw d -> d.DistanceSq
-            | TransparentEntry.SkinnedInstancedDraw d -> d.DistanceSq
+  let transparentComparer: IComparer<TransparentEntry> = {
+    new IComparer<TransparentEntry> with
+      member _.Compare(a, b) =
+        let dist(e: TransparentEntry) =
+          match e with
+          | TransparentEntry.SingleDraw d -> d.DistanceSq
+          | TransparentEntry.InstancedDraw d -> d.DistanceSq
+          | TransparentEntry.SkinnedInstancedDraw d -> d.DistanceSq
 
-          (dist b).CompareTo(dist a)
-    }
+        (dist b).CompareTo(dist a)
+  }
 
   let applyPostProcess
     (ctx: GameContext)
@@ -2752,7 +2753,7 @@ type ForwardPipelineBase
           Context = ctx
         }
 
-        actions[i]ppCtx
+        actions[i] ppCtx
 
         match dst with
         | ValueSome target ->

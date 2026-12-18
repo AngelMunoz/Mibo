@@ -51,17 +51,12 @@ module LightBuffers =
     (dirCapacity: int)
     (pointCapacity: int)
     (spotCapacity: int)
-    : LightBuffers =
-    {
-      Ambient = ValueNone
-      DirLights = ResizeArray<DirectionalLight3D>(dirCapacity)
-      PointLights = ResizeArray<PointLight3D>(pointCapacity)
-      SpotLights = ResizeArray<SpotLight3D>(spotCapacity)
-    }
-
-  /// <summary>Default-capacity empty accumulator (3 dir / 8 point / 4 spot).</summary>
-  [<System.Obsolete("Shared mutable accumulator: all consumers alias the same buffers. Use LightBuffers.create for per-instance state.")>]
-  let defaults: LightBuffers = create 3 8 4
+    : LightBuffers = {
+    Ambient = ValueNone
+    DirLights = ResizeArray<DirectionalLight3D>(dirCapacity)
+    PointLights = ResizeArray<PointLight3D>(pointCapacity)
+    SpotLights = ResizeArray<SpotLight3D>(spotCapacity)
+  }
 
   /// <summary>Resets all light accumulators to empty.</summary>
   let inline clear(lights: LightBuffers) =
@@ -139,7 +134,7 @@ type ShadowResult = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// The scene state passed to a <see cref="M:Mibo.Elmish.Graphics3D.Draw3D.drawImmediate"/> callback: everything the
+/// The scene state passed to a <c>Draw.drawImmediate</c> callback: everything the
 /// pipeline gathered for the current frame (active camera, view/projection matrices, lights, the
 /// shadow pass output, elapsed time). Use it for fully-custom draws that need the scene data —
 /// water/refraction, screen-space effects, multi-pass.

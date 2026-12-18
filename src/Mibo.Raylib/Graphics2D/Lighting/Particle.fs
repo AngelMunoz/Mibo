@@ -24,21 +24,6 @@ module ParticleCommands =
     =
     Command2D.Particle(texture, particles, count, layer)
 
-/// <summary>Pipe-friendly wrappers for particle drawing.</summary>
-[<System.Obsolete("ParticleDraw is deprecated; use the new Mibo.Elmish.Graphics API instead.")>]
-module ParticleDraw =
-
-  /// <summary>Adds a batched particle render command to the buffer. Returns the buffer for chaining.</summary>
-  let inline particles
-    (texture: Texture2D)
-    (particles: Particle2D[])
-    (count: int)
-    (layer: int<RenderLayer>)
-    (buffer: RenderBuffer2D)
-    =
-    buffer.Add(ParticleCommands.particles texture particles count layer)
-    buffer
-
 /// <summary>Helpers for particle simulation. Called in the user's update function.</summary>
 /// <remarks>
 /// These operate on the simulation state (velocity, lifetime, etc.), not the render snapshot.

@@ -1,0 +1,137 @@
+namespace Mibo.Elmish.Graphics3D.Pipelines
+
+open Microsoft.Xna.Framework
+open Microsoft.Xna.Framework.Graphics
+open Mibo.Elmish
+open Mibo.Elmish.Graphics3D
+
+/// <summary>
+/// Per-pipeline light accumulator. Created once at construction; cleared and repopulated
+/// each frame (mirrors the canonical raylib <c>LightBuffers</c> double-scan pattern).
+/// </summary>
+/// <remarks>
+/// Public so custom pipelines and the shadow pass can read the gathered lights.
+/// <para>
+/// In single-camera frames the accumulator holds every light command in the buffer,
+/// frame-globally. In frames with more than one camera block the lights are scoped per
+/// block: a block that issues its own light commands resets the accumulator to the frame
+/// defaults (the light commands issued outside any camera block) and applies its own
+/// commands in-order; a block that issues none inherits the previous block's set.
+/// </para>
+/// </remarks>
+type LightBuffers = {
+  /// <summary>Ambient light for the active camera block (single slot).</summary>
+  mutable Ambient: AmbientLight3D voption
+
+  /// <summary>Directional lights accumulated for the active camera block.</summary>
+  DirLights: ResizeArray<DirectionalLight3D>
+
+  /// <summary>Point lights accumulated for the active camera block.</summary>
+  PointLights: ResizeArray<PointLight3D>
+
+  /// <summary>Spot lights accumulated for the active camera block.</summary>
+  SpotLights: ResizeArray<SpotLight3D>
+}
+
+/// <summary>Convenience builders for <see cref="T:Mibo.Elmish.Graphics3D.Pipelines.LightBuffers"/>.</summary>
+module LightBuffers =
+  /// <summary>Creates an empty accumulator with the given initial capacities.</summary>
+  val create:
+    dirCapacity: int -> pointCapacity: int -> spotCapacity: int -> LightBuffers
+
+  /// <summary>Resets all light accumulators to empty.</summary>
+  val inline clear: lights: LightBuffers -> unit
+  /// <summary>Copies the contents of <paramref name="source"/> into <paramref name="target"/>, replacing whatever target held.</summary>
+  val inline copyInto: source: LightBuffers -> target: LightBuffers -> unit
+
+/// <summary>
+/// The shadow pass output for a frame: the atlas texture + the packed shadow-sampling uniforms a
+/// shader consumes. <see cref="F:Mibo.Elmish.Graphics3D.Pipelines.ShadowResult.Atlas"/> is the depth
+/// atlas (sampler slot 5, PointClamp); the arrays are already sized to the active caster count.
+/// </summary>
+/// <remarks>
+/// Built by <c>ShadowPass.run</c>; <c>ValueNone</c> when no shadow-casting light exists or
+/// <c>DepthShadow.fx</c> is unavailable. A custom/user effect opts into shadows by declaring these
+/// uniforms (by name) — see <see cref="M:Mibo.Elmish.Graphics3D.Pipelines.SceneUpload.uploadToEffect"/>.
+/// </remarks>
+[<NoComparison>]
+[<Struct>]
+type ShadowResult = {
+  /// <summary>The shadow depth atlas (R32F). Bind to sampler slot 5 with PointClamp.</summary>
+  Atlas: Texture2D
+
+  /// <summary>The packed <c>shadowViewProjs[]</c> (one per active caster region).</summary>
+  ViewProjs: Matrix[]
+
+  /// <summary>The packed <c>shadowUVOffsets[]</c> (atlas-region UV scale/offset per caster).</summary>
+  UVOffsets: Vector4[]
+
+  /// <summary>The number of active caster regions (the live length of the packed arrays).</summary>
+  ActiveCasterCount: int
+
+  /// <summary><c>1.0f / atlasResolution</c> — for the <c>shadowTexelSize</c> PCF spread.</summary>
+  TexelSize: float32
+
+  /// <summary>The per-caster receiver-side bias (<c>shadowBiases[]</c>), preventing self-shadow
+  /// acne when a surface both casts and receives (e.g. the instanced floor).</summary>
+  Biases: float32[]
+
+  /// <summary>Whether the directional light casts shadows (the <c>dirLightCastsShadows</c> flag).</summary>
+  DirLightCastsShadows: bool
+
+  /// <summary>The per-point-light shadow atlas slot (-1 = no shadow), indexed by PointLights position.</summary>
+  PointLightShadowIdx: int[]
+
+  /// <summary>The per-spot-light shadow atlas slot (-1 = no shadow), indexed by SpotLights position.</summary>
+  SpotLightShadowIdx: int[]
+}
+
+/// <summary>
+/// The scene state passed to a <c>Draw.drawImmediate</c> callback: the raw
+/// graphics device plus everything the pipeline gathered for the current frame (active camera,
+/// lights, the shadow pass output, elapsed time). Use it for fully-custom draws that need both
+/// device control and the scene data — water/refraction, screen-space effects, multi-pass.
+/// </summary>
+/// <remarks>
+/// Read-only snapshot of the frame's gather; mutate device state at your own risk (the pipeline
+/// restores viewport + camera scope around the callback). <see cref="F:Mibo.Elmish.Graphics3D.Pipelines.SceneContext.Shadows"/>
+/// is <c>ValueNone</c> when no shadow-casting light exists.
+/// </remarks>
+[<NoComparison>]
+[<Struct>]
+type SceneContext = {
+  /// <summary>The graphics device — bind render targets, blend/raster/depth states, issue raw draws.</summary>
+  Device: GraphicsDevice
+
+  /// <summary>The active camera's view matrix.</summary>
+  View: Matrix
+
+  /// <summary>The active camera's projection matrix.</summary>
+  Projection: Matrix
+
+  /// <summary>The active camera config.</summary>
+  Camera: Camera3D
+
+  /// <summary>The active light set (ambient + directional + point + spot). Frame-global in
+  /// single-camera frames; scoped to the current camera block in multi-camera-block frames.</summary>
+  Lights: LightBuffers
+
+  /// <summary>The frame's shadow pass output — ValueNone when no shadow-casting light / missing DepthShadow.fx.</summary>
+  Shadows: ShadowResult voption
+
+  /// <summary>Total elapsed game time, in seconds — the animation clock.</summary>
+  Time: float32
+}
+
+/// <summary>Per-frame forward-rendering state, threaded byref through dispatch.</summary>
+/// <remarks>Mutable struct (hot path, no allocation); repopulated each frame by the forward pass.</remarks>
+[<NoComparison>]
+[<Struct>]
+type ForwardState = {
+  mutable HasCamera: bool
+  mutable View: Matrix
+  mutable Projection: Matrix
+  mutable CurrentCamera: Camera3D
+  mutable CurrentConfig: Camera3DConfig voption
+  mutable SavedViewport: Viewport
+}

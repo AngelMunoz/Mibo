@@ -712,17 +712,16 @@ module SpriteState =
   /// </summary>
   let create
     (texture: Texture2D, dest: Rectangle, source: Rectangle)
-    : SpriteState =
-    {
-      Texture = texture
-      Dest = dest
-      Source = source
-      Origin = Vector2.Zero
-      Rotation = 0.0f
-      Color = Color.White
-      Layer = 0<RenderLayer>
-      NormalMap = ValueNone
-    }
+    : SpriteState = {
+    Texture = texture
+    Dest = dest
+    Source = source
+    Origin = Vector2.Zero
+    Rotation = 0.0f
+    Color = Color.White
+    Layer = 0<RenderLayer>
+    NormalMap = ValueNone
+  }
 
   /// <summary>Sets the origin point for rotation/positioning.</summary>
   let inline withOrigin (v: Vector2) (s: SpriteState) = { s with Origin = v }

@@ -1,7 +1,5 @@
 module Mibo.Raylib.Tests.Graphics2D
 
-#nowarn "44"
-
 open System
 open System.Numerics
 open Expecto
@@ -916,85 +914,6 @@ let renderBuffer2DTests =
   ]
 
 // ──────────────────────────────────────────────
-// Draw DSL Tests
-// ──────────────────────────────────────────────
-
-let drawDSLTests =
-  testList "Draw DSL" [
-    test "Draw functions return the same buffer for chaining" {
-      let buf = RenderBuffer2D()
-      let returned = buf |> Draw.fillRect (0<RenderLayer>, Color.Red) rect
-
-      Expect.isTrue
-        (obj.ReferenceEquals(buf, returned))
-        "Draw should return the same buffer"
-    }
-
-    test "Draw pipeline adds commands in expected order" {
-      let buf = RenderBuffer2D()
-
-      buf
-      |> Draw.fillCircle (1<RenderLayer>, Color.Red) (v1, 10.0f)
-      |> Draw.fillRect (2<RenderLayer>, Color.Blue) rect
-      |> Draw.line (3<RenderLayer>, Color.Green) (v1, v2)
-      |> Draw.drop
-
-      Expect.equal buf.Count 3 "Should have 3 commands"
-      // Verify each command is the right type
-      match buf.Item 0 with
-      | Command2D.FillCircle _ -> ()
-      | _ -> Tests.failtest "First should be FillCircle"
-
-      match buf.Item 1 with
-      | Command2D.FillRect _ -> ()
-      | _ -> Tests.failtest "Second should be FillRect"
-
-      match buf.Item 2 with
-      | Command2D.Line _ -> ()
-      | _ -> Tests.failtest "Third should be Line"
-    }
-
-    test "Draw.drop returns unit" {
-      let buf = RenderBuffer2D()
-      let result = Draw.drop buf
-      Expect.equal result () "drop should return unit"
-    }
-
-    test "Draw.postProcess adds a PostProcess command to the buffer" {
-      let buf = RenderBuffer2D()
-
-      buf |> Draw.postProcess(fun _ -> ()) |> ignore
-
-      Expect.equal buf.Count 1 "Should have 1 command after postProcess"
-
-      match buf.Item 0 with
-      | Command2D.PostProcess _ -> ()
-      | _ -> Tests.failtest "Expected PostProcess"
-    }
-
-    test "PostProcessCount tracks PostProcess commands and resets on Clear" {
-      let buf = RenderBuffer2D()
-
-      Expect.equal
-        buf.PostProcessCount
-        0
-        "Fresh buffer has no post-process commands"
-
-      buf |> Draw.postProcess(fun _ -> ()) |> ignore
-      buf |> Draw.postProcess(fun _ -> ()) |> ignore
-      buf.Add(Command2D.clear 0<RenderLayer> Color.Black)
-
-      Expect.equal
-        buf.PostProcessCount
-        2
-        "Should count only PostProcess commands"
-
-      buf.Clear()
-      Expect.equal buf.PostProcessCount 0 "Clear should reset PostProcessCount"
-    }
-  ]
-
-// ──────────────────────────────────────────────
 // 2D Light Type Builder Tests
 // ──────────────────────────────────────────────
 
@@ -1587,42 +1506,6 @@ let lightCommandTests =
       | _ -> Tests.failtest "Expected DisableShadows"
     }
 
-    test "light commands can be added to RenderBuffer2D via LightDraw" {
-      let shader = Unchecked.defaultof<Shader>
-      use ctx = new LightContext2D(litShader = shader)
-      let buf = RenderBuffer2D()
-
-      buf
-      |> LightDraw.setAmbient
-        ctx
-        (0<RenderLayer>, AmbientLight2D.create Color.White)
-      |> LightDraw.addPointLight
-        ctx
-        1<RenderLayer>
-        (PointLight2D.create(v1, 100.0f))
-      |> LightDraw.addDirectionalLight
-        ctx
-        2<RenderLayer>
-        (DirectionalLight2D.create v2)
-      |> LightDraw.addOccluder ctx 3<RenderLayer> (Occluder2D.create(v1, v2))
-      |> LightDraw.endLighting ctx 10<RenderLayer>
-      |> Draw.drop
-
-      Expect.equal buf.Count 5 "Should have 5 commands"
-
-      Expect.equal
-        ctx.PointLights.Count
-        1
-        "Should have 1 point light accumulated"
-
-      Expect.equal
-        ctx.DirLights.Count
-        1
-        "Should have 1 directional light accumulated"
-
-      Expect.equal ctx.Occluders.Count 1 "Should have 1 occluder accumulated"
-    }
-
     test "litSprite with no normal map creates LitSprite with ValueNone" {
       let shader = Unchecked.defaultof<Shader>
       use ctx = new LightContext2D(litShader = shader)
@@ -1722,27 +1605,6 @@ let lightCommandTests =
       | _ -> Tests.failtest "Expected LitSprite"
     }
 
-    test "LightDraw.litSprite works with normal map via pipe" {
-      let shader = Unchecked.defaultof<Shader>
-      use ctx = new LightContext2D(litShader = shader)
-      let buf = RenderBuffer2D()
-
-      let sprite =
-        SpriteState.create(tex, rect, rect)
-        |> SpriteState.withNormalMap normalMapTex
-        |> SpriteState.withLayer 4<RenderLayer>
-
-      buf |> LightDraw.litSprite ctx sprite |> Draw.drop
-
-      Expect.equal buf.Count 1 "Should have 1 command"
-
-      match buf[0] with
-      | Command2D.LitSprite(_, s) ->
-        match s.NormalMap with
-        | ValueSome nm -> Expect.equal nm normalMapTex "NormalMap should match"
-        | ValueNone -> Tests.failtest "Expected NormalMap"
-      | _ -> Tests.failtest "Expected LitSprite"
-    }
   ]
 
 // ──────────────────────────────────────────────
@@ -1756,7 +1618,6 @@ let tests =
     spriteStateTests
     textStateTests
     renderBuffer2DTests
-    drawDSLTests
     lightTypeTests
     particle2DTests
     particleSimulationTests

@@ -3,18 +3,24 @@
   "isRoot": true,
   "tools": {
     "fantomas": {
-      "version": "7.0.5",
-      "commands": ["fantomas"],
+      "version": "8.1.3",
+      "commands": [
+        "fantomas"
+      ],
       "rollForward": true
     },
     "fsdocs-tool": {
-      "version": "22.1.0",
-      "commands": ["fsdocs"],
+      "version": "22.2.0",
+      "commands": [
+        "fsdocs"
+      ],
       "rollForward": false
     },
     "dotnet-mgfxc": {
-      "version": "3.8.6",
-      "commands": ["mgfxc"],
+      "version": "3.8.6.1",
+      "commands": [
+        "mgfxc"
+      ],
       "rollForward": false
     }
   }

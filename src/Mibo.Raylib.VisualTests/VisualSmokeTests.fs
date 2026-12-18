@@ -38,56 +38,54 @@ let private withRenderer2DAsync
   (config: Renderer2DConfig)
   (view: GameContext -> unit -> RenderBuffer2D -> unit)
   (useRenderer: IRenderer<unit> -> Task<'T>)
-  : Task<'T> =
-  task {
-    let! renderer =
-      RaylibHarness.runAsync dispatcher (fun _ ->
-        Renderer2D.createWith config view)
+  : Task<'T> = task {
+  let! renderer =
+    RaylibHarness.runAsync dispatcher (fun _ ->
+      Renderer2D.createWith config view)
 
-    let! outcome = task {
-      try
-        let! result = useRenderer renderer
-        return Ok result
-      with ex ->
-        return Error ex
-    }
-
-    do!
-      RaylibHarness.runAsync dispatcher (fun _ ->
-        (renderer :?> IDisposable).Dispose())
-
-    match outcome with
-    | Ok result -> return result
-    | Error ex -> return raise ex
+  let! outcome = task {
+    try
+      let! result = useRenderer renderer
+      return Ok result
+    with ex ->
+      return Error ex
   }
+
+  do!
+    RaylibHarness.runAsync dispatcher (fun _ ->
+      (renderer :?> IDisposable).Dispose())
+
+  match outcome with
+  | Ok result -> return result
+  | Error ex -> return raise ex
+}
 
 let private withRenderer3DAsync
   (dispatcher: MainThreadGpuDispatcher<RaylibGpuContext>)
   (config: Renderer3DConfig)
   (view: GameContext -> unit -> RenderBuffer3D -> unit)
   (useRenderer: IRenderer<unit> -> Task<'T>)
-  : Task<'T> =
-  task {
-    let! renderer =
-      RaylibHarness.runAsync dispatcher (fun _ ->
-        Renderer3D.createWith config (ForwardPbrPipeline()) view)
+  : Task<'T> = task {
+  let! renderer =
+    RaylibHarness.runAsync dispatcher (fun _ ->
+      Renderer3D.createWith config (ForwardPbrPipeline()) view)
 
-    let! outcome = task {
-      try
-        let! result = useRenderer renderer
-        return Ok result
-      with ex ->
-        return Error ex
-    }
-
-    do!
-      RaylibHarness.runAsync dispatcher (fun _ ->
-        (renderer :?> IDisposable).Dispose())
-
-    match outcome with
-    | Ok result -> return result
-    | Error ex -> return raise ex
+  let! outcome = task {
+    try
+      let! result = useRenderer renderer
+      return Ok result
+    with ex ->
+      return Error ex
   }
+
+  do!
+    RaylibHarness.runAsync dispatcher (fun _ ->
+      (renderer :?> IDisposable).Dispose())
+
+  match outcome with
+  | Ok result -> return result
+  | Error ex -> return raise ex
+}
 
 // ── Shared 3D scene ──────────────────────────────────────────────
 

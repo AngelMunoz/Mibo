@@ -499,7 +499,8 @@ type AdaptiveHeadless<'Frame>
 
     let ct = defaultValueArg ct CancellationToken.None
 
-    { new IAsyncEnumerable<StepOutcome<'Frame>> with
+    {
+      new IAsyncEnumerable<StepOutcome<'Frame>> with
         member _.GetAsyncEnumerator(cancellationToken) =
           // One consumer at a time: two enumerators would step the same runner
           // concurrently, racing on gameTime/frame and the fixed-step
@@ -570,7 +571,8 @@ type AdaptiveHeadless<'Frame>
           gameThread.IsBackground <- true
           gameThread.Start()
 
-          { new IAsyncEnumerator<StepOutcome<'Frame>> with
+          {
+            new IAsyncEnumerator<StepOutcome<'Frame>> with
               member _.Current = current
 
               member _.MoveNextAsync() =

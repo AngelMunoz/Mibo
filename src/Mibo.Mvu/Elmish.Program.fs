@@ -78,28 +78,27 @@ module Program =
   let mkProgramCtx
     (init: GameContext -> struct ('Model * Cmd<'Msg>))
     (update: GameContext -> 'Msg -> 'Model -> struct ('Model * Cmd<'Msg>))
-    : Program<'Model, 'Msg> =
-    {
-      Init = init
-      // Never called: the runtime prefers UpdateCtx. Raises instead of
-      // silently dropping messages if an internal path regresses.
-      Update =
-        (fun _ _ ->
-          invalidOp
-            "Program built with mkProgramCtx: the runtime invokes UpdateCtx.")
-      UpdateCtx = ValueSome update
-      Subscribe = (fun _ctx _model -> Sub.none)
-      Config = []
-      Renderers = []
-      Tick = ValueNone
-      FixedStep = ValueNone
-      DispatchMode = DispatchMode.Immediate
-      AssetsBasePath = ValueNone
-      HasInput = false
-      HasInputMapper = false
-      ServiceRegistrations = []
-      Profiler = ValueNone
-    }
+    : Program<'Model, 'Msg> = {
+    Init = init
+    // Never called: the runtime prefers UpdateCtx. Raises instead of
+    // silently dropping messages if an internal path regresses.
+    Update =
+      (fun _ _ ->
+        invalidOp
+          "Program built with mkProgramCtx: the runtime invokes UpdateCtx.")
+    UpdateCtx = ValueSome update
+    Subscribe = (fun _ctx _model -> Sub.none)
+    Config = []
+    Renderers = []
+    Tick = ValueNone
+    FixedStep = ValueNone
+    DispatchMode = DispatchMode.Immediate
+    AssetsBasePath = ValueNone
+    HasInput = false
+    HasInputMapper = false
+    ServiceRegistrations = []
+    Profiler = ValueNone
+  }
 
   /// <summary>
   /// Replaces the update function with a context-aware one. The runtime calls
@@ -108,11 +107,10 @@ module Program =
   let withUpdateCtx
     (update: GameContext -> 'Msg -> 'Model -> struct ('Model * Cmd<'Msg>))
     (program: Program<'Model, 'Msg>)
-    =
-    {
-      program with
-          UpdateCtx = ValueSome update
-    }
+    = {
+    program with
+        UpdateCtx = ValueSome update
+  }
 
   /// <summary>
   /// Configure game settings (resolution, title, framerate).
@@ -133,11 +131,10 @@ module Program =
   let withConfig
     (configure: GameConfig -> GameConfig)
     (program: Program<'Model, 'Msg>)
-    =
-    {
-      program with
-          Config = configure :: program.Config
-    }
+    = {
+    program with
+        Config = configure :: program.Config
+  }
 
   /// <summary>
   /// Adds a renderer to the program.
@@ -154,11 +151,10 @@ module Program =
   let withRenderer
     (factory: unit -> IRenderer<'Model>)
     (program: Program<'Model, 'Msg>)
-    =
-    {
-      program with
-          Renderers = factory :: program.Renderers
-    }
+    = {
+    program with
+        Renderers = factory :: program.Renderers
+  }
 
   /// <summary>
   /// Turns off the Windows accessibility shortcuts (Sticky Keys, Filter Keys,
@@ -292,11 +288,10 @@ module Program =
   let withAssetsBasePath
     (basePath: string)
     (program: Program<'Model, 'Msg>)
-    : Program<'Model, 'Msg> =
-    {
-      program with
-          AssetsBasePath = ValueSome basePath
-    }
+    : Program<'Model, 'Msg> = {
+    program with
+        AssetsBasePath = ValueSome basePath
+  }
 
   /// <summary>
   /// Enables the reactive input polling service.
@@ -333,8 +328,7 @@ module Program =
   let withServiceRegistration
     (register: GameContext -> unit)
     (program: Program<'Model, 'Msg>)
-    : Program<'Model, 'Msg> =
-    {
-      program with
-          ServiceRegistrations = register :: program.ServiceRegistrations
-    }
+    : Program<'Model, 'Msg> = {
+    program with
+        ServiceRegistrations = register :: program.ServiceRegistrations
+  }

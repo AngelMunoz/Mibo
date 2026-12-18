@@ -468,7 +468,7 @@ let ``AMap mapA follows entry avals and structural edits``() =
     m
     |> AMap.mapA(fun _ v ->
       flag
-      |> AVal.map (function
+      |> AVal.map(function
         | true -> v
         | false -> -1))
 
@@ -574,7 +574,7 @@ let ``AMap mapA steady-state entry writes allocate zero bytes``() =
     m
     |> AMap.mapA(fun _ v ->
       flag
-      |> AVal.map (function
+      |> AVal.map(function
         | true -> v
         | false -> -1))
 
@@ -3945,7 +3945,7 @@ let ``AList mapiA inner change (mapping depends on another adaptive set)``() =
     |> AList.mapiA(fun k v ->
       keys
       |> ASet.contains k
-      |> AVal.map (function
+      |> AVal.map(function
         | true -> v
         | false -> -1))
 
@@ -4803,7 +4803,8 @@ let ``ASet mapUse disposes on removal and on dispose``() =
   let newDisposable() =
     incr refCount
 
-    { new IDisposable with
+    {
+      new IDisposable with
         member _.Dispose() = decr refCount
     }
 
@@ -4830,10 +4831,10 @@ let ``ASet mapUse refcounts duplicate mapped values``() =
   let input = CSet.ofSeq [ 1; 2 ]
   let mutable disposes = 0
 
-  let shared =
-    { new IDisposable with
-        member _.Dispose() = disposes <- disposes + 1
-    }
+  let shared = {
+    new IDisposable with
+      member _.Dispose() = disposes <- disposes + 1
+  }
 
   let disp, set = input |> ASet.mapUse(fun _ -> shared)
 
@@ -4943,7 +4944,8 @@ let ``AMap mapUse disposes on removal and on dispose``() =
   let newDisposable _ =
     incr refCount
 
-    { new IDisposable with
+    {
+      new IDisposable with
         member _.Dispose() = decr refCount
     }
 
@@ -5210,7 +5212,8 @@ let ``AList mapUse disposes on removal and on dispose``() =
   let newDisposable _ =
     incr refCount
 
-    { new IDisposable with
+    {
+      new IDisposable with
         member _.Dispose() = decr refCount
     }
 
@@ -5239,10 +5242,10 @@ let ``AList mapUsei disposes the replaced value on update``() =
 
   let disp, list =
     input
-    |> AList.mapUsei(fun i v ->
-      { new IDisposable with
-          member _.Dispose() = disposes <- disposes + 1
-      })
+    |> AList.mapUsei(fun i v -> {
+      new IDisposable with
+        member _.Dispose() = disposes <- disposes + 1
+    })
 
   AList.force list |> ignore
 
@@ -6134,7 +6137,8 @@ let private startThread(f: unit -> unit) : IDisposable =
 
   t.Start()
 
-  { new IDisposable with
+  {
+    new IDisposable with
       member _.Dispose() =
         t.Join()
 

@@ -6,8 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="InputMapper.fsi" />
     <Compile Include="InputMapper.fs" />
+    <Compile Include="Elmish.Program.fsi" />
     <Compile Include="Elmish.Program.fs" />
+    <Compile Include="Elmish.Runtime.fsi" />
     <Compile Include="Elmish.Runtime.fs" />
   </ItemGroup>
 

@@ -48,16 +48,15 @@ module Billboard3D =
     (position: Vector3)
     (size: Vector2)
     (color: Color)
-    =
-    {
-      Texture = texture
-      Position = position
-      Size = size
-      Color = color
-      Rotation = 0f
-      SourceRect = Rectangle(0f, 0f, 0f, 0f)
-      Blend = BlendMode.Alpha
-    }
+    = {
+    Texture = texture
+    Position = position
+    Size = size
+    Color = color
+    Rotation = 0f
+    SourceRect = Rectangle(0f, 0f, 0f, 0f)
+    Blend = BlendMode.Alpha
+  }
 
 /// <summary>
 /// SoA billboard batch payload. <c>Rotations</c>/<c>SourceRects</c> may be null (= all defaults)

@@ -6,10 +6,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Node.fsi" />
     <Compile Include="Node.fs" />
+    <Compile Include="Xml.fsi" />
     <Compile Include="Xml.fs" />
+    <Compile Include="Kdl.fsi" />
     <Compile Include="Kdl.fs" />
+    <Compile Include="Doc.fsi" />
     <Compile Include="Doc.fs" />
+    <Compile Include="DocFlow.fsi" />
     <Compile Include="DocFlow.fs" />
   </ItemGroup>
 

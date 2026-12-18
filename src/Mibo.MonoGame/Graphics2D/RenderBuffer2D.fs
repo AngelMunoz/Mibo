@@ -791,8 +791,8 @@ type RenderBuffer2D with
     b.Add(Command2D.Particle(texture, particles, count, layer))
 
   // ── Lighting ──
-  // LightCommands.fs compiles AFTER this file (LightDraw needs the buffer),
-  // so the witnesses inline the (small, stable) light-command bodies instead.
+  // LightCommands.fs compiles AFTER this file, so the witnesses inline the
+  // (small, stable) light-command bodies instead.
 
   member inline b.AddSetAmbient
     (lightCtx: LightContext2D, color: Color, layer: int<RenderLayer>)

@@ -342,36 +342,34 @@ module Animation3DState =
 
   let inline private toCoreState
     (s: Animation3DState)
-    : Mibo.Animation.Animation3DState =
-    {
-      Clips = s.Clips.ClipsInfo
-      CurrentClipIndex = s.CurrentClipIndex
-      CurrentFrame = s.CurrentFrame
-      Speed = s.Speed
-      Loop = s.Loop
-      Finished = s.Finished
-      BlendTargetIndex = s.BlendTargetIndex
-      BlendTargetFrame = s.BlendTargetFrame
-      BlendProgress = s.BlendProgress
-      BlendDuration = s.BlendDuration
-    }
+    : Mibo.Animation.Animation3DState = {
+    Clips = s.Clips.ClipsInfo
+    CurrentClipIndex = s.CurrentClipIndex
+    CurrentFrame = s.CurrentFrame
+    Speed = s.Speed
+    Loop = s.Loop
+    Finished = s.Finished
+    BlendTargetIndex = s.BlendTargetIndex
+    BlendTargetFrame = s.BlendTargetFrame
+    BlendProgress = s.BlendProgress
+    BlendDuration = s.BlendDuration
+  }
 
   let inline private fromCoreState
     (s: Animation3DState)
     (core: Mibo.Animation.Animation3DState)
-    : Animation3DState =
-    {
-      s with
-          CurrentClipIndex = core.CurrentClipIndex
-          CurrentFrame = core.CurrentFrame
-          Speed = core.Speed
-          Loop = core.Loop
-          Finished = core.Finished
-          BlendTargetIndex = core.BlendTargetIndex
-          BlendTargetFrame = core.BlendTargetFrame
-          BlendProgress = core.BlendProgress
-          BlendDuration = core.BlendDuration
-    }
+    : Animation3DState = {
+    s with
+        CurrentClipIndex = core.CurrentClipIndex
+        CurrentFrame = core.CurrentFrame
+        Speed = core.Speed
+        Loop = core.Loop
+        Finished = core.Finished
+        BlendTargetIndex = core.BlendTargetIndex
+        BlendTargetFrame = core.BlendTargetFrame
+        BlendProgress = core.BlendProgress
+        BlendDuration = core.BlendDuration
+  }
 
   /// <summary>Create a new 3D animation state starting on the specified clip.</summary>
   /// <param name="model">The model to animate. Must be a unique instance per entity.</param>
@@ -990,8 +988,7 @@ module AnimatedModel =
   let inline create
     (mesh: AnimatedMesh)
     (state: Animation3DState)
-    : AnimatedModel =
-    { Mesh = mesh; State = state }
+    : AnimatedModel = { Mesh = mesh; State = state }
 
   /// <summary>
   /// Evaluate the model's current pose once. Share the result between the skinned

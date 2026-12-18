@@ -281,15 +281,14 @@ type VertexInstanceWorldPalette = {
   /// and the instance's bone-palette texture row.</summary>
   static member Create
     (world: Matrix, paletteOffset: float32)
-    : VertexInstanceWorldPalette =
-    {
-      // MonoGame Matrix is row-major; each row is exposed as a Vector4.
-      Row0 = Vector4(world.M11, world.M12, world.M13, world.M14)
-      Row1 = Vector4(world.M21, world.M22, world.M23, world.M24)
-      Row2 = Vector4(world.M31, world.M32, world.M33, world.M34)
-      Row3 = Vector4(world.M41, world.M42, world.M43, world.M44)
-      PaletteOffset = paletteOffset
-    }
+    : VertexInstanceWorldPalette = {
+    // MonoGame Matrix is row-major; each row is exposed as a Vector4.
+    Row0 = Vector4(world.M11, world.M12, world.M13, world.M14)
+    Row1 = Vector4(world.M21, world.M22, world.M23, world.M24)
+    Row2 = Vector4(world.M31, world.M32, world.M33, world.M34)
+    Row3 = Vector4(world.M41, world.M42, world.M43, world.M44)
+    PaletteOffset = paletteOffset
+  }
 
   interface IVertexType with
 
@@ -382,16 +381,15 @@ type VertexInstanceWorldPaletteColor = {
   /// a tint <see cref="T:Microsoft.Xna.Framework.Color"/>, and the instance's bone-palette texture row.</summary>
   static member Create
     (world: Matrix, color: Color, paletteOffset: float32)
-    : VertexInstanceWorldPaletteColor =
-    {
-      // MonoGame Matrix is row-major; each row is exposed as a Vector4.
-      Row0 = Vector4(world.M11, world.M12, world.M13, world.M14)
-      Row1 = Vector4(world.M21, world.M22, world.M23, world.M24)
-      Row2 = Vector4(world.M31, world.M32, world.M33, world.M34)
-      Row3 = Vector4(world.M41, world.M42, world.M43, world.M44)
-      Color = color.ToVector4()
-      PaletteOffset = paletteOffset
-    }
+    : VertexInstanceWorldPaletteColor = {
+    // MonoGame Matrix is row-major; each row is exposed as a Vector4.
+    Row0 = Vector4(world.M11, world.M12, world.M13, world.M14)
+    Row1 = Vector4(world.M21, world.M22, world.M23, world.M24)
+    Row2 = Vector4(world.M31, world.M32, world.M33, world.M34)
+    Row3 = Vector4(world.M41, world.M42, world.M43, world.M44)
+    Color = color.ToVector4()
+    PaletteOffset = paletteOffset
+  }
 
   interface IVertexType with
 

@@ -40,14 +40,13 @@ module DocFlow =
   let inline private sectionOf
     (grid: CellGrid2D<'T>)
     (r: CellRect)
-    : GridSection2D<'T> =
-    {
-      BackingGrid = grid
-      OffsetX = r.X
-      OffsetY = r.Y
-      Width = r.W
-      Height = r.H
-    }
+    : GridSection2D<'T> = {
+    BackingGrid = grid
+    OffsetX = r.X
+    OffsetY = r.Y
+    Width = r.W
+    Height = r.H
+  }
 
   let inline private insetRect(n: int, r: CellRect) : CellRect =
     let n = max 0 n

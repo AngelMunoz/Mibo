@@ -51,7 +51,8 @@ module InputMapper =
     let mutable prevComboStates = Map.empty<Set<KeyCode>, bool>
     let mutable prevHeldActions = Set.empty<'Action>
 
-    { new IInputMapper<'Action> with
+    {
+      new IInputMapper<'Action> with
         member _.CurrentState = state
 
         member _.Update() =

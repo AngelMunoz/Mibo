@@ -420,10 +420,10 @@ let headlessAdversarial =
         else
           Sub.Active(
             SubId.ofString "test",
-            fun _dispatch ->
-              { new IDisposable with
-                  member _.Dispose() = disposed <- true
-              }
+            fun _dispatch -> {
+              new IDisposable with
+                member _.Dispose() = disposed <- true
+            }
           )
 
       let update msg model =
@@ -867,14 +867,14 @@ let headlessObserver =
     <| fun _ ->
       let mutable disposed = false
 
-      let factory() =
-        { new IObserver<struct (GameContext * TestModel * GameTime)> with
-            member _.OnNext _ = ()
-            member _.OnError _ = ()
-            member _.OnCompleted() = ()
-          interface IDisposable with
-            member _.Dispose() = disposed <- true
-        }
+      let factory() = {
+        new IObserver<struct (GameContext * TestModel * GameTime)> with
+          member _.OnNext _ = ()
+          member _.OnError _ = ()
+          member _.OnCompleted() = ()
+        interface IDisposable with
+          member _.Dispose() = disposed <- true
+      }
 
       do
         use runner =
@@ -893,14 +893,14 @@ let headlessObserver =
     <| fun _ ->
       let mutable disposed = false
 
-      let factory() =
-        { new IObserver<struct (GameContext * TestModel * GameTime)> with
-            member _.OnNext _ = ()
-            member _.OnError _ = ()
-            member _.OnCompleted() = ()
-          interface IDisposable with
-            member _.Dispose() = disposed <- true
-        }
+      let factory() = {
+        new IObserver<struct (GameContext * TestModel * GameTime)> with
+          member _.OnNext _ = ()
+          member _.OnError _ = ()
+          member _.OnCompleted() = ()
+        interface IDisposable with
+          member _.Dispose() = disposed <- true
+      }
 
       do
         use runner =
@@ -939,10 +939,10 @@ let headlessObserver =
         else
           Sub.Active(
             SubId.ofString "test",
-            fun _dispatch ->
-              { new IDisposable with
-                  member _.Dispose() = subDisposed <- true
-              }
+            fun _dispatch -> {
+              new IDisposable with
+                member _.Dispose() = subDisposed <- true
+            }
           )
 
       use runner =

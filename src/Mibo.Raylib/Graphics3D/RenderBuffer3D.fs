@@ -143,8 +143,8 @@ type RenderBuffer3D([<Struct>] ?capacity: int) =
   /// </summary>
   member _.ReleaseRentedArrays() =
     for arr in rentedArrays do
-      ArrayPool<System.Numerics.Matrix4x4>.Shared
-        .Return(arr, clearArray = false)
+      ArrayPool<System.Numerics.Matrix4x4>
+        .Shared.Return(arr, clearArray = false)
 
     rentedArrays.Clear()
 
@@ -194,9 +194,7 @@ type RenderBuffer3D with
     b.Add(Command3D.DrawMesh(mesh, transform, material))
 
   /// <summary>
-  /// Draws static instanced bulk (terrain/props). Historically used by the
-  /// now-obsolete <c>CellGridRenderer3D</c>/<c>HexGrid3DRenderer</c> after
-  /// camera culling; draw your own instance data with it.
+  /// Draws static instanced bulk (terrain/props). Draw your own instance data with it.
   /// </summary>
   member inline b.AddDrawInstanced
     (

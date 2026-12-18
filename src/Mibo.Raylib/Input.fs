@@ -620,7 +620,8 @@ module Input =
     if gestures.Length > 0 then
       Raylib.SetGesturesEnabled(gestureFlags)
 
-    { new IInput with
+    {
+      new IInput with
         member _.Poll() =
           InputPolling.pollKeyboard
             pressedKeysBuf
