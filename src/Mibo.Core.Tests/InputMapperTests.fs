@@ -103,3 +103,44 @@ let tests =
         (Set.ofList [ MoveDown ])
         "released is exactly the incoming edge"
   ]
+
+[<Tests>]
+let parseTests =
+  testList "Input parsing" [
+    testCase "key names accept canonical names, digits, and Esc aliases"
+    <| fun _ ->
+      Expect.equal (KeyCode.tryParse "w") (ValueSome KeyCode.W) "letter"
+      Expect.equal (KeyCode.tryParse "D4") (ValueSome KeyCode.D4) "D4"
+      Expect.equal (KeyCode.tryParse "4") (ValueSome KeyCode.D4) "digit alias"
+      Expect.equal (KeyCode.tryParse "esc") (ValueSome KeyCode.Escape) "Esc"
+
+      Expect.equal
+        (KeyCode.tryParse "KpEnter")
+        (ValueSome KeyCode.KpEnter)
+        "keypad"
+
+      Expect.equal (KeyCode.tryParse "Unknown") ValueNone "Unknown is rejected"
+      Expect.equal (KeyCode.tryParse "not-a-key") ValueNone "junk"
+
+    testCase "mouse and gamepad names accept canonical names and Xbox aliases"
+    <| fun _ ->
+      Expect.equal
+        (MouseButtonCode.tryParse "extra3")
+        (ValueSome MouseButtonCode.Extra3)
+        "mouse"
+
+      Expect.equal
+        (GamepadButtonCode.tryParse "DPadUp")
+        (ValueSome GamepadButtonCode.DPadUp)
+        "dpad"
+
+      Expect.equal
+        (GamepadButtonCode.tryParse "y")
+        (ValueSome GamepadButtonCode.FaceUp)
+        "Y alias"
+
+      Expect.equal
+        (GamepadButtonCode.tryParse "x")
+        (ValueSome GamepadButtonCode.FaceLeft)
+        "X alias"
+  ]

@@ -324,9 +324,41 @@ type MouseCapture =
 type IInput =
   abstract Poll: unit -> unit
   abstract SetMouseCapture: MouseCapture -> unit
+  /// <summary>Returns whether the key is currently held.</summary>
+  abstract IsKeyDown: key: KeyCode -> bool
+  /// <summary>Returns whether the mouse button is currently held.</summary>
+  abstract IsMouseButtonDown: button: MouseButtonCode -> bool
+  /// <summary>Returns whether a gamepad button is currently held.</summary>
+  abstract IsGamepadButtonDown: player: int * button: GamepadButtonCode -> bool
   abstract KeyboardDelta: IObservable<KeyboardDelta>
   abstract MouseDelta: IObservable<MouseDelta>
   abstract TouchDelta: IObservable<TouchDelta>
   abstract GamepadDelta: IObservable<GamepadDelta>
   abstract GamepadConnection: IObservable<GamepadConnection>
   abstract GestureDelta: IObservable<GestureDelta>
+
+/// <summary>Parses a backend-neutral key name.</summary>
+module KeyCode =
+  /// <summary>
+  /// Parses a key name, ignoring case. Accepts the KeyCode case names, the
+  /// short aliases Esc and 0..9, and returns ValueNone for Unknown or an
+  /// unrecognized name.
+  /// </summary>
+  val tryParse: text: string -> KeyCode voption
+
+/// <summary>Parses a backend-neutral mouse button name.</summary>
+module MouseButtonCode =
+  /// <summary>
+  /// Parses a mouse button name, ignoring case. Returns ValueNone for Unknown
+  /// or an unrecognized name.
+  /// </summary>
+  val tryParse: text: string -> MouseButtonCode voption
+
+/// <summary>Parses a backend-neutral gamepad button name.</summary>
+module GamepadButtonCode =
+  /// <summary>
+  /// Parses a gamepad button name, ignoring case. Accepts the GamepadButtonCode
+  /// case names and the Xbox face aliases A, B, X and Y. Returns ValueNone for
+  /// Unknown or an unrecognized name.
+  /// </summary>
+  val tryParse: text: string -> GamepadButtonCode voption

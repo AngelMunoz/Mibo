@@ -4,7 +4,7 @@ open Mibo.Elmish
 open Mibo.Adaptive
 
 // The adaptive input mapping surface for the raylib backend. The
-// runtime-neutral delta-attachment logic lives in Mibo.Raylib (module
+// runtime-neutral delta-attachment logic lives in Mibo.Core (module
 // InputMapperDeltas); the MVU counterparts of the subscriptions here live in
 // Mibo.Raylib.Mvu. All members keep their home in the
 // Mibo.Input.InputMapper module.

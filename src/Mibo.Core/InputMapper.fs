@@ -211,3 +211,219 @@ module InputMapper =
     | ValueNone ->
       failwith
         "IInputMapper service not registered. Add RaylibProgram.withInputMapper or MonoGameProgram.withInputMapper to your program."
+
+  /// <summary>
+  /// Creates the runtime-neutral polling mapper. Every <c>Update</c> reads the
+  /// current held state from <paramref name="input"/> and derives Started and
+  /// Released from the transition against the previous held set.
+  /// </summary>
+  let internal createService
+    (input: IInput)
+    (initialMap: InputMap<'Action>)
+    : IInputMapper<'Action> =
+    let mutable map = initialMap
+    let mutable state = ActionState.empty
+    let mutable prevComboStates = Map.empty<Set<KeyCode>, bool>
+
+    {
+      new IInputMapper<'Action> with
+        member _.CurrentState = state
+
+        member _.Update() =
+          let mutable started = Set.empty
+          let mutable releasedSet = Set.empty
+          let mutable held = Set.empty
+          let mutable heldTriggers = Set.empty
+          let mutable values = Map.empty
+          let prevHeld = state.Held
+
+          for kv in map.TriggerToActions do
+            let isDown =
+              match kv.Key with
+              | Key k -> input.IsKeyDown k
+              | KeyCombo keys -> keys |> Set.forall(fun k -> input.IsKeyDown k)
+              | MouseButton b -> input.IsMouseButtonDown b
+              | GamepadButton(p, b) -> input.IsGamepadButtonDown(p, b)
+
+            if isDown then
+              heldTriggers <- heldTriggers |> Set.add kv.Key
+
+              for a in kv.Value do
+                held <- held |> Set.add a
+                values <- values |> Map.add a 1.0f
+
+            match kv.Key with
+            | KeyCombo keys ->
+              let wasHeld =
+                prevComboStates |> Map.tryFind keys |> Option.defaultValue false
+
+              prevComboStates <- prevComboStates |> Map.add keys isDown
+
+              if isDown && not wasHeld then
+                for a in kv.Value do
+                  if not(prevHeld.Contains a) then
+                    started <- started |> Set.add a
+              elif not isDown && wasHeld then
+                for a in kv.Value do
+                  releasedSet <- releasedSet |> Set.add a
+            | _ -> ()
+
+          for a in held do
+            if not(prevHeld.Contains a) then
+              started <- started |> Set.add a
+
+          for a in prevHeld do
+            if not(held.Contains a) then
+              releasedSet <- releasedSet |> Set.add a
+
+          releasedSet <-
+            releasedSet |> Set.filter(fun a -> not(held.Contains a))
+
+          state <- {
+            Held = held
+            Started = started
+            Released = releasedSet
+            Values = values
+            HeldTriggers = heldTriggers
+          }
+    }
+
+[<AutoOpen>]
+module internal InputMapperDeltas =
+
+  let internal buildActions
+    (getMap: unit -> InputMap<'Action>)
+    (prevComboStates: Map<Set<KeyCode>, bool>)
+    (prevHeldActions: Set<'Action>)
+    (pressed: Trigger[])
+    (released: Trigger[])
+    (isKeyDown: KeyCode -> bool)
+    (isMouseButtonDown: MouseButtonCode -> bool)
+    (isGamepadButtonDown: int -> GamepadButtonCode -> bool)
+    : ActionState<'Action> * Map<Set<KeyCode>, bool> =
+    let map = getMap()
+    let mutable started = Set.empty
+    let mutable releasedSet = Set.empty
+    let mutable held = Set.empty
+    let mutable heldTriggers = Set.empty
+    let mutable values = Map.empty
+    let mutable comboStates = prevComboStates
+
+    let startIfNew(a: 'Action) =
+      if not(prevHeldActions.Contains a) then
+        started <- started |> Set.add a
+
+    for kv in map.TriggerToActions do
+      let isDown =
+        match kv.Key with
+        | Key k -> isKeyDown k
+        | KeyCombo keys -> keys |> Set.forall isKeyDown
+        | MouseButton b -> isMouseButtonDown b
+        | GamepadButton(p, b) -> isGamepadButtonDown p b
+
+      if isDown then
+        heldTriggers <- heldTriggers |> Set.add kv.Key
+
+        for a in kv.Value do
+          held <- held |> Set.add a
+          values <- values |> Map.add a 1.0f
+
+      match kv.Key with
+      | KeyCombo keys ->
+        let wasHeld =
+          comboStates |> Map.tryFind keys |> Option.defaultValue false
+
+        comboStates <- comboStates |> Map.add keys isDown
+
+        if isDown && not wasHeld then
+          for a in kv.Value do
+            startIfNew a
+        elif not isDown && wasHeld then
+          for a in kv.Value do
+            releasedSet <- releasedSet |> Set.add a
+      | _ -> ()
+
+    for t in pressed do
+      map.TriggerToActions
+      |> Map.tryFind t
+      |> Option.iter(fun actions ->
+        for a in actions do
+          startIfNew a)
+
+    for t in released do
+      map.TriggerToActions
+      |> Map.tryFind t
+      |> Option.iter(fun actions ->
+        for a in actions do
+          releasedSet <- releasedSet |> Set.add a)
+
+    releasedSet <- releasedSet |> Set.filter(fun a -> not(held.Contains a))
+
+    ({
+      Held = held
+      Started = started
+      Released = releasedSet
+      Values = values
+      HeldTriggers = heldTriggers
+     },
+     comboStates)
+
+  /// Attaches the three delta subscriptions. Each delta rebuilds the action
+  /// state from the current held queries, so hardware and synthetic input use
+  /// the same path.
+  let internal attachDeltas
+    (getMap: unit -> InputMap<'Action>)
+    (ctx: GameContext)
+    (emit: ActionState<'Action> -> unit)
+    : IDisposable =
+    let input = Input.getService ctx
+    let mutable prevComboStates = Map.empty<Set<KeyCode>, bool>
+    let mutable prevHeldActions = Set.empty<'Action>
+
+    let doBuild (pressed: Trigger[]) (released: Trigger[]) =
+      let state, newComboStates =
+        buildActions
+          getMap
+          prevComboStates
+          prevHeldActions
+          pressed
+          released
+          (fun k -> input.IsKeyDown k)
+          (fun b -> input.IsMouseButtonDown b)
+          (fun p b -> input.IsGamepadButtonDown(p, b))
+
+      prevComboStates <- newComboStates
+      prevHeldActions <- state.Held
+      state
+
+    let subKey: IDisposable =
+      input.KeyboardDelta.Subscribe(fun (d: KeyboardDelta) ->
+        let pressed = d.Pressed |> Array.map Key
+        let released = d.Released |> Array.map Key
+        emit(doBuild pressed released))
+
+    let subMouse: IDisposable =
+      input.MouseDelta.Subscribe(fun (d: MouseDelta) ->
+        let pressed = d.Buttons.Pressed |> Array.map Trigger.MouseButton
+        let released = d.Buttons.Released |> Array.map Trigger.MouseButton
+        emit(doBuild pressed released))
+
+    let subGamepad: IDisposable =
+      input.GamepadDelta.Subscribe(fun (d: GamepadDelta) ->
+        let pressed =
+          d.Buttons.Pressed
+          |> Array.map(fun b -> Trigger.GamepadButton(d.PlayerIndex, b))
+
+        let released =
+          d.Buttons.Released
+          |> Array.map(fun b -> Trigger.GamepadButton(d.PlayerIndex, b))
+
+        emit(doBuild pressed released))
+
+    {
+      new IDisposable with
+        member _.Dispose() =
+          subKey.Dispose()
+          subMouse.Dispose()
+          subGamepad.Dispose()
+    }

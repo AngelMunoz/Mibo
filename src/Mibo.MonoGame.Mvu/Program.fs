@@ -199,7 +199,9 @@ module MonoGameProgram =
       program.Program
       |> Program.withInput
       |> Program.withServiceRegistration(fun ctx ->
-        let mapper = InputMapper.createService initialMap
+        let mapper =
+          InputMapper.createService (Input.getService ctx) initialMap
+
         GameContext.register<IInputMapper<'Action>> mapper ctx)
 
     {
