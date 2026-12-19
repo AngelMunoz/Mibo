@@ -187,6 +187,20 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
           | ValueNone -> keepDraining <- false
       | ValueNone -> ()
 
+    let mutable stepsExecuted = 0
+    let mutable lastStepDt = TimeSpan.Zero
+
+    let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
+      inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+
+      if tickAudio then
+        audio.Tick(float32 elapsed.TotalSeconds)
+
+      runner.Step(elapsed) |> ignore
+      frameCount <- frameCount + 1L
+      lastStepDt <- elapsed
+      stepsExecuted <- stepsExecuted + 1
+
     try
       try
         while not(
@@ -197,25 +211,14 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
 
           if not quitting || activeStep.IsSome then
             let dt = TimeSpan.FromSeconds(float(Raylib.GetFrameTime()))
-            let mutable stepsExecuted = 0
-            let mutable lastStepDt = TimeSpan.Zero
+            stepsExecuted <- 0
+            lastStepDt <- TimeSpan.Zero
 
             if Raylib.IsWindowResized().AsBool() then
               ctx.UpdateDimensions(
                 Raylib.GetScreenWidth(),
                 Raylib.GetScreenHeight()
               )
-
-            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
-              inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
-
-              if tickAudio then
-                audio.Tick(float32 elapsed.TotalSeconds)
-
-              runner.Step(elapsed) |> ignore
-              frameCount <- frameCount + 1L
-              lastStepDt <- elapsed
-              stepsExecuted <- stepsExecuted + 1
 
             match activeStep with
             | ValueSome request ->

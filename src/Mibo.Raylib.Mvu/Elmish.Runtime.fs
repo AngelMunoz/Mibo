@@ -179,6 +179,34 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
           | ValueNone -> keepDraining <- false
       | ValueNone -> ()
 
+    let mutable drawElapsed = TimeSpan.Zero
+    let mutable stepsExecuted = 0
+
+    let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
+      if agentClock then
+        simTotalTime <- simTotalTime + elapsed
+        frameCount <- frameCount + 1L
+
+      let totalTime =
+        if agentClock then
+          simTotalTime
+        else
+          TimeSpan.FromSeconds(Raylib.GetTime())
+
+      let gameTime = {
+        TotalTime = totalTime
+        ElapsedGameTime = elapsed
+      }
+
+      inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+
+      if tickAudio then
+        audio.Tick(float32 elapsed.TotalSeconds)
+
+      loop.TickFrame(elapsed, gameTime) |> ignore
+      drawElapsed <- elapsed
+      stepsExecuted <- stepsExecuted + 1
+
     try
       try
         while not(
@@ -193,39 +221,14 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
              | ValueNone -> ())
 
             let dt = TimeSpan.FromSeconds(float(Raylib.GetFrameTime()))
-            let mutable drawElapsed = TimeSpan.Zero
-            let mutable stepsExecuted = 0
+            drawElapsed <- TimeSpan.Zero
+            stepsExecuted <- 0
 
             if Raylib.IsWindowResized().AsBool() then
               ctx.UpdateDimensions(
                 Raylib.GetScreenWidth(),
                 Raylib.GetScreenHeight()
               )
-
-            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
-              if agentClock then
-                simTotalTime <- simTotalTime + elapsed
-                frameCount <- frameCount + 1L
-
-              let totalTime =
-                if agentClock then
-                  simTotalTime
-                else
-                  TimeSpan.FromSeconds(Raylib.GetTime())
-
-              let gameTime = {
-                TotalTime = totalTime
-                ElapsedGameTime = elapsed
-              }
-
-              inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
-
-              if tickAudio then
-                audio.Tick(float32 elapsed.TotalSeconds)
-
-              loop.TickFrame(elapsed, gameTime) |> ignore
-              drawElapsed <- elapsed
-              stepsExecuted <- stepsExecuted + 1
 
             match activeStep with
             | ValueSome request ->
