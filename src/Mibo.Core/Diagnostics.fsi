@@ -176,3 +176,32 @@ module Diagnostics =
   /// frame, because it allocates.
   /// </remarks>
   val format: stats: FrameStats -> string
+
+/// <summary>PNG bytes and pixel dimensions of a captured frame.</summary>
+[<Struct>]
+type ScreenshotPng = {
+  /// <summary>The PNG bytes.</summary>
+  Bytes: byte[]
+  /// <summary>The frame width in pixels.</summary>
+  Width: int
+  /// <summary>The frame height in pixels.</summary>
+  Height: int
+}
+
+/// <summary>Reasons why screenshot capture can fail.</summary>
+[<RequireQualifiedAccess>]
+type ScreenshotError =
+  /// <summary>The frame has no positive width or height.</summary>
+  | InvalidSize
+  /// <summary>No offscreen capture target is active.</summary>
+  | NoTarget
+  /// <summary>
+  /// The backend failed to read back or encode the captured frame. Backends
+  /// convert unexpected encoder exceptions into a readable <c>detail</c> text.
+  /// </summary>
+  | EncodeFailed of detail: string
+
+/// <summary>Helpers for screenshot failures.</summary>
+module ScreenshotError =
+  /// <summary>Returns a readable message for one screenshot failure.</summary>
+  val inline message: error: ScreenshotError -> string
