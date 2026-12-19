@@ -178,6 +178,7 @@ module Diagnostics =
   val format: stats: FrameStats -> string
 
 /// <summary>PNG bytes and pixel dimensions of a captured frame.</summary>
+[<Struct>]
 type ScreenshotPng = {
   /// <summary>The PNG bytes.</summary>
   Bytes: byte[]
@@ -200,4 +201,4 @@ type ScreenshotError =
 /// <summary>Helpers for screenshot failures.</summary>
 module ScreenshotError =
   /// <summary>Returns a readable message for one screenshot failure.</summary>
-  val message: error: ScreenshotError -> string
+  val inline message: error: ScreenshotError -> string
