@@ -366,13 +366,13 @@ module private InputPolling =
           if code <> KeyCode.Unknown then
             releasedBuf.Add(code)
 
+    prevKeyboard <- curr
+
     if pressedBuf.Count > 0 || releasedBuf.Count > 0 then
       trigger {
         Pressed = pressedBuf.ToArray()
         Released = releasedBuf.ToArray()
       }
-
-    prevKeyboard <- curr
 
   let pollMouseCapturing
     (prevMouse: byref<MouseState>)
@@ -440,6 +440,19 @@ module private InputPolling =
 
     let hasButtonChange = pressed.Count > 0 || released.Count > 0
 
+    prevMouse <-
+      Microsoft.Xna.Framework.Input.MouseState(
+        newPrevX,
+        newPrevY,
+        curr.ScrollWheelValue,
+        curr.LeftButton,
+        curr.MiddleButton,
+        curr.RightButton,
+        curr.XButton1,
+        curr.XButton2,
+        curr.HorizontalScrollWheelValue
+      )
+
     if
       posChanged || scrollDelta <> 0 || scrollDeltaH <> 0 || hasButtonChange
     then
@@ -453,19 +466,6 @@ module private InputPolling =
         ScrollDelta = float32 scrollDelta
         ScrollDeltaV = Vector2(float32 scrollDeltaH, float32 scrollDelta)
       }
-
-    prevMouse <-
-      Microsoft.Xna.Framework.Input.MouseState(
-        newPrevX,
-        newPrevY,
-        curr.ScrollWheelValue,
-        curr.LeftButton,
-        curr.MiddleButton,
-        curr.RightButton,
-        curr.XButton1,
-        curr.XButton2,
-        curr.HorizontalScrollWheelValue
-      )
 
   let pollTouch(trigger: TouchDelta -> unit) =
     // MonoGame's TouchPanel exposes raw touch points. High-level gesture
@@ -504,7 +504,9 @@ module private InputPolling =
     =
     for i = 0 to 3 do
       let state = GamePad.GetState(i)
+      let prev = prevGamepad[i]
       let isConnected = state.IsConnected
+      prevGamepad[i] <- state
 
       if prevConnected[i] <> isConnected then
         triggerConnection {
@@ -519,7 +521,6 @@ module private InputPolling =
       // currently-held buttons emits spurious "pressed" events — acceptable
       // and matches the raylib backend's first-frame behavior.
       if isConnected then
-        let prev = prevGamepad[i]
         let pressed = ResizeArray<GamepadButtonCode>(8)
         let released = ResizeArray<GamepadButtonCode>(8)
 
@@ -621,8 +622,6 @@ module private InputPolling =
             Analog = analog
           }
 
-      prevGamepad[i] <- state
-
 // ─────────────────────────────────────────────────────────────────────────────
 // IInput factory (MonoGame implementation).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -643,6 +642,33 @@ module Input =
     let prevConnected = Array.create 4 false
     let prevGamepad = Array.init 4 (fun i -> GamePad.GetState(i))
     let mutable mouseCapture = MouseCapture.Free
+
+    let isMouseButtonDown(button: MouseButtonCode) =
+      match button with
+      | MouseButtonCode.Left -> prevMouse.LeftButton = ButtonState.Pressed
+      | MouseButtonCode.Right -> prevMouse.RightButton = ButtonState.Pressed
+      | MouseButtonCode.Middle -> prevMouse.MiddleButton = ButtonState.Pressed
+      | MouseButtonCode.Extra1 -> prevMouse.XButton1 = ButtonState.Pressed
+      | MouseButtonCode.Extra2 -> prevMouse.XButton2 = ButtonState.Pressed
+      | _ -> false
+
+    let isGamepadButtonDown (player: int) (button: GamepadButtonCode) : bool =
+      if player < 0 || player > 3 || button = GamepadButtonCode.Unknown then
+        false
+      else
+        let state = prevGamepad[player]
+
+        if not state.IsConnected then
+          false
+        else
+          match GamepadButtonCode.toMonoGameButton button with
+          | Buttons.DPadUp -> state.DPad.Up = ButtonState.Pressed
+          | Buttons.DPadRight -> state.DPad.Right = ButtonState.Pressed
+          | Buttons.DPadDown -> state.DPad.Down = ButtonState.Pressed
+          | Buttons.DPadLeft -> state.DPad.Left = ButtonState.Pressed
+          | Buttons.LeftTrigger -> state.Triggers.Left >= 0.5f
+          | Buttons.RightTrigger -> state.Triggers.Right >= 0.5f
+          | btn -> state.IsButtonDown btn
 
     {
       new IInput with
@@ -674,6 +700,15 @@ module Input =
         member _.GamepadConnection = gamepadConnection.Publish
 
         member _.SetMouseCapture(mode) = mouseCapture <- mode
+
+        member _.IsKeyDown(key) =
+          key <> KeyCode.Unknown
+          && prevKeyboard.IsKeyDown(KeyCode.toMonoGameKey key)
+
+        member _.IsMouseButtonDown(button) = isMouseButtonDown button
+
+        member _.IsGamepadButtonDown(player, button) =
+          isGamepadButtonDown player button
 
         // MonoGame has no built-in high-level gesture detection matching the
         // Core GestureKind set. Gestures are a known 80/20 gap — this stream

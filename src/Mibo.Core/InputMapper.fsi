@@ -143,3 +143,24 @@ module InputMapper =
   /// <exception cref="T:System.Exception">Thrown when no IInputMapper is registered (use Program.withInputMapper).</exception>
   val getService:
     ctx: GameContext -> IInputMapper<'Action> when 'Action: comparison
+
+  /// <summary>
+  /// Attaches the three delta subscriptions. Each delta rebuilds the action
+  /// state from the current held queries, so hardware and synthetic input use
+  /// the same path.
+  /// </summary>
+  val internal attachDeltas:
+    getMap: (unit -> InputMap<'Action>) *
+    ctx: GameContext *
+    emit: (ActionState<'Action> -> unit) ->
+      IDisposable
+      when 'Action: comparison
+
+  /// <summary>
+  /// Creates the runtime-neutral polling mapper. Every <c>Update</c> reads the
+  /// current held state from <paramref name="input"/> and derives Started and
+  /// Released from the transition against the previous held set.
+  /// </summary>
+  val internal createService:
+    input: IInput * initialMap: InputMap<'Action> -> IInputMapper<'Action>
+      when 'Action: comparison

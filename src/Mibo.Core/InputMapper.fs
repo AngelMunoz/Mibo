@@ -1,6 +1,7 @@
 namespace Mibo.Input
 
 open System
+open System.Collections.Generic
 open Mibo.Elmish
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -192,6 +193,18 @@ type IInputMapper<'Action when 'Action: comparison> =
   abstract CurrentState: ActionState<'Action>
   abstract Update: unit -> unit
 
+type InputMapperState<'Action when 'Action: comparison> = {
+  mutable Map: InputMap<'Action>
+  mutable LookupMap: InputMap<'Action>
+  TriggerLookup: Dictionary<Trigger, 'Action list>
+  ComboStates: Dictionary<Set<KeyCode>, bool>
+  mutable HeldActions: HashSet<'Action>
+  IsKeyDown: KeyCode -> bool
+  IsMouseButtonDown: MouseButtonCode -> bool
+  IsGamepadButtonDown: int -> GamepadButtonCode -> bool
+  mutable State: ActionState<'Action>
+}
+
 /// <summary>Service accessors for the registered <see cref="T:Mibo.Input.IInputMapper`1"/>.</summary>
 module InputMapper =
 
@@ -211,3 +224,182 @@ module InputMapper =
     | ValueNone ->
       failwith
         "IInputMapper service not registered. Add RaylibProgram.withInputMapper or MonoGameProgram.withInputMapper to your program."
+
+  let createLookup(map: InputMap<'Action>) =
+    let lookup = Dictionary<Trigger, 'Action list>(HashIdentity.Structural)
+
+    for kv in map.TriggerToActions do
+      lookup.[kv.Key] <- kv.Value
+
+    lookup
+
+  let update
+    (state: InputMapperState<'Action>, pressed: Trigger[], released: Trigger[])
+    : ActionState<'Action> =
+    let map = state.Map
+
+    let lookup =
+      if obj.ReferenceEquals(map, state.LookupMap) then
+        state.TriggerLookup
+      else
+        state.LookupMap <- map
+        state.TriggerLookup.Clear()
+
+        for kv in map.TriggerToActions do
+          state.TriggerLookup.[kv.Key] <- kv.Value
+
+        state.TriggerLookup
+
+    let prevHeld = state.HeldActions
+    let comboStates = state.ComboStates
+    let started = HashSet<'Action>(HashIdentity.Structural)
+    let releasedSet = HashSet<'Action>(HashIdentity.Structural)
+    let held = HashSet<'Action>(HashIdentity.Structural)
+    let heldTriggers = HashSet<Trigger>(HashIdentity.Structural)
+
+    let startIfNew(a: 'Action) =
+      if not(prevHeld.Contains a) then
+        started.Add a |> ignore
+
+    for kv in map.TriggerToActions do
+      let isDown =
+        match kv.Key with
+        | Key k -> state.IsKeyDown k
+        | KeyCombo keys -> keys |> Set.forall state.IsKeyDown
+        | MouseButton b -> state.IsMouseButtonDown b
+        | GamepadButton(p, b) -> state.IsGamepadButtonDown p b
+
+      if isDown then
+        heldTriggers.Add kv.Key |> ignore
+
+        for a in kv.Value do
+          held.Add a |> ignore
+
+      match kv.Key with
+      | KeyCombo keys ->
+        let wasHeld =
+          match comboStates.TryGetValue keys with
+          | true, wasDown -> wasDown
+          | _ -> false
+
+        comboStates.[keys] <- isDown
+
+        if isDown && not wasHeld then
+          for a in kv.Value do
+            startIfNew a
+        elif not isDown && wasHeld then
+          for a in kv.Value do
+            releasedSet.Add a |> ignore
+      | _ -> ()
+
+    for t in pressed do
+      match lookup.TryGetValue t with
+      | true, actions ->
+        for a in actions do
+          startIfNew a
+      | _ -> ()
+
+    for t in released do
+      match lookup.TryGetValue t with
+      | true, actions ->
+        for a in actions do
+          releasedSet.Add a |> ignore
+      | _ -> ()
+
+    releasedSet.ExceptWith(held)
+
+    let next = {
+      Held = Set.ofSeq held
+      Started = Set.ofSeq started
+      Released = Set.ofSeq releasedSet
+      Values = held |> Seq.map(fun action -> action, 1.0f) |> Map.ofSeq
+      HeldTriggers = Set.ofSeq heldTriggers
+    }
+
+    state.HeldActions <- held
+    state.State <- next
+    next
+
+  let internal attachDeltas
+    (
+      getMap: unit -> InputMap<'Action>,
+      ctx: GameContext,
+      emit: ActionState<'Action> -> unit
+    ) : IDisposable =
+    let input = Input.getService ctx
+
+    let initialMap = getMap()
+
+    let state: InputMapperState<'Action> = {
+      Map = initialMap
+      LookupMap = initialMap
+      TriggerLookup = createLookup initialMap
+      ComboStates = Dictionary<Set<KeyCode>, bool>(HashIdentity.Structural)
+      HeldActions = HashSet<'Action>(HashIdentity.Structural)
+      IsKeyDown = fun key -> input.IsKeyDown key
+      IsMouseButtonDown = fun button -> input.IsMouseButtonDown button
+      IsGamepadButtonDown =
+        fun player button -> input.IsGamepadButtonDown(player, button)
+      State = ActionState.empty
+    }
+
+    let doBuild (pressed: Trigger[]) (released: Trigger[]) =
+      state.Map <- getMap()
+      let next = update(state, pressed, released)
+      emit next
+
+    let subKey: IDisposable =
+      input.KeyboardDelta.Subscribe(fun (d: KeyboardDelta) ->
+        let pressed = d.Pressed |> Array.map Key
+        let released = d.Released |> Array.map Key
+        doBuild pressed released)
+
+    let subMouse: IDisposable =
+      input.MouseDelta.Subscribe(fun (d: MouseDelta) ->
+        let pressed = d.Buttons.Pressed |> Array.map Trigger.MouseButton
+        let released = d.Buttons.Released |> Array.map Trigger.MouseButton
+        doBuild pressed released)
+
+    let subGamepad: IDisposable =
+      input.GamepadDelta.Subscribe(fun (d: GamepadDelta) ->
+        let pressed =
+          d.Buttons.Pressed
+          |> Array.map(fun b -> Trigger.GamepadButton(d.PlayerIndex, b))
+
+        let released =
+          d.Buttons.Released
+          |> Array.map(fun b -> Trigger.GamepadButton(d.PlayerIndex, b))
+
+        doBuild pressed released)
+
+    {
+      new IDisposable with
+        member _.Dispose() =
+          subKey.Dispose()
+          subMouse.Dispose()
+          subGamepad.Dispose()
+    }
+
+  let internal createService
+    (input: IInput, initialMap: InputMap<'Action>)
+    : IInputMapper<'Action> =
+    let state: InputMapperState<'Action> = {
+      Map = initialMap
+      LookupMap = initialMap
+      TriggerLookup = createLookup initialMap
+      ComboStates = Dictionary<Set<KeyCode>, bool>(HashIdentity.Structural)
+      HeldActions = HashSet<'Action>(HashIdentity.Structural)
+      IsKeyDown = fun key -> input.IsKeyDown key
+      IsMouseButtonDown = fun button -> input.IsMouseButtonDown button
+      IsGamepadButtonDown =
+        fun player button -> input.IsGamepadButtonDown(player, button)
+      State = ActionState.empty
+    }
+
+    {
+      new IInputMapper<'Action> with
+        member _.CurrentState = state.State
+
+        member _.Update() =
+          update(state, Array.empty<Trigger>, Array.empty<Trigger>) |> ignore
+    }

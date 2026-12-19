@@ -17,8 +17,6 @@
     <Compile Include="Window.fs" />
     <Compile Include="Input.fsi" />
     <Compile Include="Input.fs" />
-    <Compile Include="InputMapperDeltas.fsi" />
-    <Compile Include="InputMapperDeltas.fs" />
     <Compile Include="Camera.fsi" />
     <Compile Include="Camera.fs" />
     <Compile Include="Culling.fsi" />

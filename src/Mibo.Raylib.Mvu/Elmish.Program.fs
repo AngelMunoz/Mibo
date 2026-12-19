@@ -113,7 +113,9 @@ module RaylibProgram =
     let withRegistration =
       program
       |> Program.withServiceRegistration(fun ctx ->
-        let mapper = InputMapper.createService initialMap
+        let mapper =
+          InputMapper.createService(Input.getService ctx, initialMap)
+
         GameContext.register<IInputMapper<'Action>> mapper ctx)
 
     {
