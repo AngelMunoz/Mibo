@@ -195,6 +195,8 @@ type IInputMapper<'Action when 'Action: comparison> =
 
 type InputMapperState<'Action when 'Action: comparison> = {
   mutable Map: InputMap<'Action>
+  mutable LookupMap: InputMap<'Action>
+  TriggerLookup: Dictionary<Trigger, 'Action list>
   ComboStates: Dictionary<Set<KeyCode>, bool>
   mutable HeldActions: HashSet<'Action>
   IsKeyDown: KeyCode -> bool
@@ -223,10 +225,31 @@ module InputMapper =
       failwith
         "IInputMapper service not registered. Add RaylibProgram.withInputMapper or MonoGameProgram.withInputMapper to your program."
 
+  let createLookup(map: InputMap<'Action>) =
+    let lookup = Dictionary<Trigger, 'Action list>(HashIdentity.Structural)
+
+    for kv in map.TriggerToActions do
+      lookup.[kv.Key] <- kv.Value
+
+    lookup
+
   let update
     (state: InputMapperState<'Action>, pressed: Trigger[], released: Trigger[])
     : ActionState<'Action> =
     let map = state.Map
+
+    let lookup =
+      if obj.ReferenceEquals(map, state.LookupMap) then
+        state.TriggerLookup
+      else
+        state.LookupMap <- map
+        state.TriggerLookup.Clear()
+
+        for kv in map.TriggerToActions do
+          state.TriggerLookup.[kv.Key] <- kv.Value
+
+        state.TriggerLookup
+
     let prevHeld = state.HeldActions
     let comboStates = state.ComboStates
     let started = HashSet<'Action>(HashIdentity.Structural)
@@ -270,18 +293,18 @@ module InputMapper =
       | _ -> ()
 
     for t in pressed do
-      match map.TriggerToActions |> Map.tryFind t with
-      | Some actions ->
+      match lookup.TryGetValue t with
+      | true, actions ->
         for a in actions do
           startIfNew a
-      | None -> ()
+      | _ -> ()
 
     for t in released do
-      match map.TriggerToActions |> Map.tryFind t with
-      | Some actions ->
+      match lookup.TryGetValue t with
+      | true, actions ->
         for a in actions do
           releasedSet.Add a |> ignore
-      | None -> ()
+      | _ -> ()
 
     releasedSet.ExceptWith(held)
 
@@ -305,8 +328,12 @@ module InputMapper =
     ) : IDisposable =
     let input = Input.getService ctx
 
+    let initialMap = getMap()
+
     let state: InputMapperState<'Action> = {
-      Map = getMap()
+      Map = initialMap
+      LookupMap = initialMap
+      TriggerLookup = createLookup initialMap
       ComboStates = Dictionary<Set<KeyCode>, bool>(HashIdentity.Structural)
       HeldActions = HashSet<'Action>(HashIdentity.Structural)
       IsKeyDown = fun key -> input.IsKeyDown key
@@ -358,6 +385,8 @@ module InputMapper =
     : IInputMapper<'Action> =
     let state: InputMapperState<'Action> = {
       Map = initialMap
+      LookupMap = initialMap
+      TriggerLookup = createLookup initialMap
       ComboStates = Dictionary<Set<KeyCode>, bool>(HashIdentity.Structural)
       HeldActions = HashSet<'Action>(HashIdentity.Structural)
       IsKeyDown = fun key -> input.IsKeyDown key
