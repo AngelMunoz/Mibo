@@ -102,28 +102,48 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
       register ctx
 
     let runner = new AdaptiveHeadless<'Frame>(program, context = ctx)
-
-    match startupOpt with
-    | ValueSome _ -> runner.Initialize()
-    | ValueNone -> ()
-
     let mutable serverOpt: AgentServer voption = ValueNone
 
-    match startupOpt with
-    | ValueSome startup ->
-      let server =
-        new AgentServer(
-          {
-            Options = startup.Options
-            Overlay = overlayOpt
-            Backend = "raylib"
-            Runtime = "adaptive"
-          }
-        )
+    try
+      match startupOpt with
+      | ValueSome _ -> runner.Initialize()
+      | ValueNone -> ()
 
-      server.StartListening()
-      serverOpt <- ValueSome server
-    | ValueNone -> ()
+      match startupOpt with
+      | ValueSome startup ->
+        let server =
+          new AgentServer(
+            {
+              Options = startup.Options
+              Overlay = overlayOpt
+              Backend = "raylib"
+              Runtime = "adaptive"
+            }
+          )
+
+        serverOpt <- ValueSome server
+        server.StartListening()
+      | ValueNone -> ()
+    with ex ->
+      match serverOpt with
+      | ValueSome server ->
+        (server :> IDisposable).Dispose()
+        serverOpt <- ValueNone
+      | ValueNone -> ()
+
+      overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
+
+      for i = 0 to renderers.Count - 1 do
+        match renderers[i] with
+        | :? IDisposable as d -> d.Dispose()
+        | _ -> ()
+
+      runner.Dispose()
+      assets.Dispose()
+      audio.Dispose()
+      Raylib.CloseAudioDevice()
+      Raylib.CloseWindow()
+      reraise()
 
     let mutable paused =
       match startupOpt with

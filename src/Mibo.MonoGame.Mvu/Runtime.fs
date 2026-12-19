@@ -160,7 +160,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
   // ── LoadContent: build the GameContext, register MonoGame handles + backend
   // services, then start the shared loop (calls program.Init, execCmd, subs).
-  override _.LoadContent() =
+  override this.LoadContent() =
     base.LoadContent()
 
     let ctx =
@@ -207,25 +207,35 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
     for register in List.rev program.ServiceRegistrations do
       register ctx
 
-    loop.Init(ctx)
+    try
+      loop.Init(ctx)
 
-    match startupOpt with
-    | ValueSome startup ->
-      paused <- startup.Options.StartPaused
+      match startupOpt with
+      | ValueSome startup ->
+        paused <- startup.Options.StartPaused
 
-      let server =
-        new AgentServer(
-          {
-            Options = startup.Options
-            Overlay = overlayOpt
-            Backend = "monogame"
-            Runtime = "mvu"
-          }
-        )
+        let server =
+          new AgentServer(
+            {
+              Options = startup.Options
+              Overlay = overlayOpt
+              Backend = "monogame"
+              Runtime = "mvu"
+            }
+          )
 
-      server.StartListening()
-      serverOpt <- ValueSome server
-    | ValueNone -> ()
+        serverOpt <- ValueSome server
+        server.StartListening()
+      | ValueNone -> ()
+    with ex ->
+      failAgent(string ex)
+
+      (try
+        this.Dispose(true)
+       with _ ->
+         ())
+
+      reraise()
 
   // ── Update: poll hardware input, then advance the shared loop.
   override _.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
@@ -509,6 +519,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         | :? IDisposable as d -> d.Dispose()
         | _ -> ()
 
+      renderers.Clear()
       loop.DisposeSubs()
 
       ctxOpt
@@ -517,7 +528,11 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         | ValueSome assets -> assets.Dispose()
         | _ -> ())
 
+      ctxOpt <- ValueNone
+
       audioServiceOpt |> ValueOption.iter(fun audio -> audio.Dispose())
+
+      audioServiceOpt <- ValueNone
 
     base.Dispose(disposing)
 

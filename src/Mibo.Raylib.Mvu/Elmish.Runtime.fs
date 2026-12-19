@@ -92,26 +92,47 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     for register in List.rev program.ServiceRegistrations do
       register ctx
 
-    // Initialize the shared loop (calls program.Init, execCmd, updateSubs).
-    loop.Init(ctx)
-
     let mutable serverOpt: AgentServer voption = ValueNone
 
-    match startupOpt with
-    | ValueSome startup ->
-      let server =
-        new AgentServer(
-          {
-            Options = startup.Options
-            Overlay = overlayOpt
-            Backend = "raylib"
-            Runtime = "mvu"
-          }
-        )
+    try
+      // Initialize the shared loop (calls program.Init, execCmd, updateSubs).
+      loop.Init(ctx)
 
-      server.StartListening()
-      serverOpt <- ValueSome server
-    | ValueNone -> ()
+      match startupOpt with
+      | ValueSome startup ->
+        let server =
+          new AgentServer(
+            {
+              Options = startup.Options
+              Overlay = overlayOpt
+              Backend = "raylib"
+              Runtime = "mvu"
+            }
+          )
+
+        serverOpt <- ValueSome server
+        server.StartListening()
+      | ValueNone -> ()
+    with ex ->
+      match serverOpt with
+      | ValueSome server ->
+        (server :> IDisposable).Dispose()
+        serverOpt <- ValueNone
+      | ValueNone -> ()
+
+      overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
+
+      for i = 0 to renderers.Count - 1 do
+        match renderers[i] with
+        | :? IDisposable as d -> d.Dispose()
+        | _ -> ()
+
+      loop.DisposeSubs()
+      assets.Dispose()
+      audio.Dispose()
+      Raylib.CloseAudioDevice()
+      Raylib.CloseWindow()
+      reraise()
 
     let agentClock = startupOpt.IsSome
 

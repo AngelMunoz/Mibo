@@ -148,7 +148,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
     base.Initialize()
 
-  override _.LoadContent() =
+  override this.LoadContent() =
     base.LoadContent()
 
     let ctx =
@@ -195,28 +195,38 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
     for register in List.rev program.ServiceRegistrations do
       register ctx
 
-    let runner = new AdaptiveHeadless<'Frame>(program, context = ctx)
+    try
+      let runner = new AdaptiveHeadless<'Frame>(program, context = ctx)
 
-    runnerOpt <- ValueSome runner
+      runnerOpt <- ValueSome runner
 
-    match startupOpt with
-    | ValueSome startup ->
-      runner.Initialize()
-      paused <- startup.Options.StartPaused
+      match startupOpt with
+      | ValueSome startup ->
+        runner.Initialize()
+        paused <- startup.Options.StartPaused
 
-      let server =
-        new AgentServer(
-          {
-            Options = startup.Options
-            Overlay = overlayOpt
-            Backend = "monogame"
-            Runtime = "adaptive"
-          }
-        )
+        let server =
+          new AgentServer(
+            {
+              Options = startup.Options
+              Overlay = overlayOpt
+              Backend = "monogame"
+              Runtime = "adaptive"
+            }
+          )
 
-      server.StartListening()
-      serverOpt <- ValueSome server
-    | ValueNone -> ()
+        serverOpt <- ValueSome server
+        server.StartListening()
+      | ValueNone -> ()
+    with ex ->
+      failAgent(string ex)
+
+      (try
+        this.Dispose(true)
+       with _ ->
+         ())
+
+      reraise()
 
   override _.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Update gameTime
@@ -467,7 +477,9 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         | :? IDisposable as d -> d.Dispose()
         | _ -> ()
 
+      renderers.Clear()
       runnerOpt |> ValueOption.iter(fun runner -> runner.Dispose())
+      runnerOpt <- ValueNone
 
       ctxOpt
       |> ValueOption.iter(fun ctx ->
@@ -475,7 +487,11 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         | ValueSome assets -> assets.Dispose()
         | _ -> ())
 
+      ctxOpt <- ValueNone
+
       audioServiceOpt |> ValueOption.iter(fun audio -> audio.Dispose())
+
+      audioServiceOpt <- ValueNone
 
     base.Dispose(disposing)
 
