@@ -287,9 +287,37 @@ type internal AgentServer =
 
 /// <summary>Shared helpers for agent-enabled hosts.</summary>
 module internal AgentHost =
+  /// <summary>Failure state passed to the shared agent host failure helper.</summary>
+  type internal AgentHostFailure = {
+    /// <summary>The server, or <c>ValueNone</c> when the bridge is inactive.</summary>
+    Server: AgentServer voption
+    /// <summary>The active step, or <c>ValueNone</c>.</summary>
+    ActiveStep: StepRequest voption
+    /// <summary>Pending screenshot waiters.</summary>
+    ShotBatch: ResizeArray<ScreenshotWaiter>
+    /// <summary>The failure message.</summary>
+    Message: string
+  }
+
+  /// <summary>Control callbacks used by the shared control queue drain.</summary>
+  type internal AgentHostControls = {
+    /// <summary>The active server.</summary>
+    ActiveServer: AgentServer
+    /// <summary>Pauses the host simulation.</summary>
+    Pause: unit -> unit
+    /// <summary>Resumes the host simulation.</summary>
+    Resume: unit -> unit
+    /// <summary>Starts a step request. Returns false when a step is active.</summary>
+    BeginStep: StepRequest -> bool
+  }
+
   /// <summary>Returns whether the agent server has requested shutdown.</summary>
   val serverQuit: serverOpt: AgentServer voption -> bool
   /// <summary>Returns the latest profiler snapshot, if a profiler is installed.</summary>
   val profilerSnapshot: profilerOpt: FrameProfiler voption -> FrameStats voption
   /// <summary>Writes PNG bytes and creates the parent directory when needed.</summary>
   val writePngFile: path: string * png: byte[] -> unit
+  /// <summary>Fails active step and screenshot waiters with one message.</summary>
+  val failAgent: args: AgentHostFailure -> unit
+  /// <summary>Drains queued control messages through host callbacks.</summary>
+  val drainControls: controls: AgentHostControls -> unit

@@ -146,24 +146,24 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     let mutable simTotalTime = TimeSpan.Zero
     let shotBatch = ResizeArray<ScreenshotWaiter>()
 
-    let drainControls() =
-      match serverOpt with
-      | ValueSome server ->
-        let mutable keepDraining = true
-
-        while keepDraining do
-          match server.TryDequeueControl() with
-          | ValueSome AgentControlMsg.Pause -> paused <- true
-          | ValueSome AgentControlMsg.Resume -> paused <- false
-          | ValueSome(AgentControlMsg.Step request) ->
+    let agentControls: AgentHost.AgentHostControls voption =
+      serverOpt
+      |> ValueOption.map(fun server -> {
+        AgentHost.ActiveServer = server
+        AgentHost.Pause = fun () -> paused <- true
+        AgentHost.Resume = fun () -> paused <- false
+        AgentHost.BeginStep =
+          fun request ->
             if activeStep.IsNone then
               paused <- true
               activeStep <- ValueSome request
-              keepDraining <- false
+              true
             else
-              server.FailStep(request, "step_in_progress")
-          | ValueNone -> keepDraining <- false
-      | ValueNone -> ()
+              false
+      })
+
+    let drainControls() =
+      agentControls |> ValueOption.iter AgentHost.drainControls
 
     let mutable drawElapsed = TimeSpan.Zero
     let mutable stepsExecuted = 0

@@ -4431,6 +4431,20 @@ type internal AgentServer(args: AgentServerArgs) =
     member this.Dispose() = this.Dispose()
 
 module internal AgentHost =
+  type AgentHostFailure = {
+    Server: AgentServer voption
+    ActiveStep: StepRequest voption
+    ShotBatch: ResizeArray<ScreenshotWaiter>
+    Message: string
+  }
+
+  type AgentHostControls = {
+    ActiveServer: AgentServer
+    Pause: unit -> unit
+    Resume: unit -> unit
+    BeginStep: StepRequest -> bool
+  }
+
   let serverQuit(serverOpt: AgentServer voption) =
     serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
 
@@ -4444,3 +4458,28 @@ module internal AgentHost =
     | dir -> Directory.CreateDirectory(dir) |> ignore
 
     File.WriteAllBytes(path, png)
+
+  let failAgent(args: AgentHostFailure) =
+    match args.Server with
+    | ValueSome server ->
+      args.ActiveStep
+      |> ValueOption.iter(fun request -> server.FailStep(request, args.Message))
+
+      if args.ShotBatch.Count > 0 then
+        server.FailScreenshots(args.ShotBatch, args.Message)
+        args.ShotBatch.Clear()
+    | ValueNone -> ()
+
+  let drainControls(controls: AgentHostControls) =
+    let mutable keepDraining = true
+
+    while keepDraining do
+      match controls.ActiveServer.TryDequeueControl() with
+      | ValueSome AgentControlMsg.Pause -> controls.Pause()
+      | ValueSome AgentControlMsg.Resume -> controls.Resume()
+      | ValueSome(AgentControlMsg.Step request) ->
+        if controls.BeginStep request then
+          keepDraining <- false
+        else
+          controls.ActiveServer.FailStep(request, "step_in_progress")
+      | ValueNone -> keepDraining <- false
