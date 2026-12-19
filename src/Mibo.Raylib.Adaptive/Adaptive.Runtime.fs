@@ -112,7 +112,14 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
     match startupOpt with
     | ValueSome startup ->
       let server =
-        new AgentServer(startup.Options, overlayOpt, "raylib", "adaptive")
+        new AgentServer(
+          {
+            Options = startup.Options
+            Overlay = overlayOpt
+            Backend = "raylib"
+            Runtime = "adaptive"
+          }
+        )
 
       server.StartListening()
       serverOpt <- ValueSome server
@@ -243,11 +250,13 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
                 |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
                 server.CompleteScreenshots(
-                  shotBatch,
-                  png.Bytes,
-                  png.Width,
-                  png.Height,
-                  frameCount
+                  {
+                    Waiters = shotBatch
+                    Png = png.Bytes
+                    Width = png.Width
+                    Height = png.Height
+                    Frame = frameCount
+                  }
                 )
 
                 shotBatch.Clear()
@@ -263,12 +272,14 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
             (match serverOpt with
              | ValueSome server ->
                server.UpdateStats(
-                 frameCount,
-                 runner.GameTime.TotalTime,
-                 paused,
-                 ctx.WindowWidth,
-                 ctx.WindowHeight,
-                 profilerSnapshot()
+                 {
+                   Frame = frameCount
+                   TotalTime = runner.GameTime.TotalTime
+                   Paused = paused
+                   Width = ctx.WindowWidth
+                   Height = ctx.WindowHeight
+                   Profiler = profilerSnapshot()
+                 }
                )
              | ValueNone -> ())
 
@@ -277,12 +288,14 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
               let shouldQuit = runner.ShouldQuit || serverQuit()
 
               server.CompleteStep(
-                request,
-                frameCount,
-                stepsExecuted,
-                shouldQuit,
-                runner.GameTime.TotalTime,
-                paused
+                {
+                  Request = request
+                  Frame = frameCount
+                  StepsExecuted = stepsExecuted
+                  ShouldQuit = shouldQuit
+                  TotalTime = runner.GameTime.TotalTime
+                  Paused = paused
+                }
               )
 
               activeStep <- ValueNone

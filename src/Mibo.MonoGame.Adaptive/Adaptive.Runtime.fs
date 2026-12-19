@@ -205,7 +205,14 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
       paused <- startup.Options.StartPaused
 
       let server =
-        new AgentServer(startup.Options, overlayOpt, "monogame", "adaptive")
+        new AgentServer(
+          {
+            Options = startup.Options
+            Overlay = overlayOpt
+            Backend = "monogame"
+            Runtime = "adaptive"
+          }
+        )
 
       server.StartListening()
       serverOpt <- ValueSome server
@@ -370,11 +377,13 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
             |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
             server.CompleteScreenshots(
-              shotBatch,
-              png.Bytes,
-              png.Width,
-              png.Height,
-              frameCount
+              {
+                Waiters = shotBatch
+                Png = png.Bytes
+                Width = png.Width
+                Height = png.Height
+                Frame = frameCount
+              }
             )
 
             shotBatch.Clear()
@@ -385,12 +394,14 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         (match serverOpt with
          | ValueSome server ->
            server.UpdateStats(
-             frameCount,
-             runner.GameTime.TotalTime,
-             paused,
-             ctx.WindowWidth,
-             ctx.WindowHeight,
-             profilerSnapshot()
+             {
+               Frame = frameCount
+               TotalTime = runner.GameTime.TotalTime
+               Paused = paused
+               Width = ctx.WindowWidth
+               Height = ctx.WindowHeight
+               Profiler = profilerSnapshot()
+             }
            )
          | ValueNone -> ())
 
@@ -399,12 +410,14 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
           let shouldQuit = runner.ShouldQuit || serverQuit()
 
           server.CompleteStep(
-            request,
-            frameCount,
-            stepsExecuted,
-            shouldQuit,
-            runner.GameTime.TotalTime,
-            paused
+            {
+              Request = request
+              Frame = frameCount
+              StepsExecuted = stepsExecuted
+              ShouldQuit = shouldQuit
+              TotalTime = runner.GameTime.TotalTime
+              Paused = paused
+            }
           )
 
           activeStep <- ValueNone

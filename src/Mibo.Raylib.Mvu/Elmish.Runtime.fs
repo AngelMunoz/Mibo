@@ -99,7 +99,15 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
 
     match startupOpt with
     | ValueSome startup ->
-      let server = new AgentServer(startup.Options, overlayOpt, "raylib", "mvu")
+      let server =
+        new AgentServer(
+          {
+            Options = startup.Options
+            Overlay = overlayOpt
+            Backend = "raylib"
+            Runtime = "mvu"
+          }
+        )
 
       server.StartListening()
       serverOpt <- ValueSome server
@@ -258,11 +266,13 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
                 |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
                 server.CompleteScreenshots(
-                  shotBatch,
-                  png.Bytes,
-                  png.Width,
-                  png.Height,
-                  frameCount
+                  {
+                    Waiters = shotBatch
+                    Png = png.Bytes
+                    Width = png.Width
+                    Height = png.Height
+                    Frame = frameCount
+                  }
                 )
 
                 shotBatch.Clear()
@@ -278,12 +288,14 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
             (match serverOpt with
              | ValueSome server ->
                server.UpdateStats(
-                 frameCount,
-                 simTotalTime,
-                 paused,
-                 ctx.WindowWidth,
-                 ctx.WindowHeight,
-                 profilerSnapshot()
+                 {
+                   Frame = frameCount
+                   TotalTime = simTotalTime
+                   Paused = paused
+                   Width = ctx.WindowWidth
+                   Height = ctx.WindowHeight
+                   Profiler = profilerSnapshot()
+                 }
                )
              | ValueNone -> ())
 
@@ -292,12 +304,14 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
               let shouldQuit = loop.ShouldQuit || serverQuit()
 
               server.CompleteStep(
-                request,
-                frameCount,
-                stepsExecuted,
-                shouldQuit,
-                simTotalTime,
-                paused
+                {
+                  Request = request
+                  Frame = frameCount
+                  StepsExecuted = stepsExecuted
+                  ShouldQuit = shouldQuit
+                  TotalTime = simTotalTime
+                  Paused = paused
+                }
               )
 
               activeStep <- ValueNone

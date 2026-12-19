@@ -145,6 +145,68 @@ type internal AgentControlMsg =
 [<Sealed>]
 type internal ScreenshotWaiter = class end
 
+/// <summary>Construction arguments for the agent server.</summary>
+[<Struct>]
+type internal AgentServerArgs = {
+  /// <summary>Effective agent bridge options.</summary>
+  Options: AgentOptions
+  /// <summary>Synthetic input overlay, or <c>ValueNone</c> when input is disabled.</summary>
+  Overlay: InputOverlay voption
+  /// <summary>Backend name shown by <c>GET /llms.txt</c>.</summary>
+  Backend: string
+  /// <summary>Runtime name shown by <c>GET /llms.txt</c>.</summary>
+  Runtime: string
+}
+
+/// <summary>Frame statistics published to HTTP readers.</summary>
+[<Struct>]
+type internal AgentFrameStats = {
+  /// <summary>Completed host frames since start.</summary>
+  Frame: int64
+  /// <summary>Host simulation time.</summary>
+  TotalTime: TimeSpan
+  /// <summary>Whether the simulation is paused.</summary>
+  Paused: bool
+  /// <summary>Current back-buffer width.</summary>
+  Width: int
+  /// <summary>Current back-buffer height.</summary>
+  Height: int
+  /// <summary>Latest profiler snapshot, if a profiler is installed.</summary>
+  Profiler: FrameStats voption
+}
+
+/// <summary>The result of one completed host step request.</summary>
+[<Struct>]
+type internal AgentStepCompletion = {
+  /// <summary>The request that was completed.</summary>
+  Request: StepRequest
+  /// <summary>Completed host frames since start.</summary>
+  Frame: int64
+  /// <summary>Number of host frames that actually advanced.</summary>
+  StepsExecuted: int
+  /// <summary>Whether the game requested quit during the step.</summary>
+  ShouldQuit: bool
+  /// <summary>Host simulation time.</summary>
+  TotalTime: TimeSpan
+  /// <summary>Whether the game is paused after the step.</summary>
+  Paused: bool
+}
+
+/// <summary>One captured PNG and the screenshot waiters it completes.</summary>
+[<Struct>]
+type internal AgentScreenshotBatch = {
+  /// <summary>Waiters drained for this frame.</summary>
+  Waiters: ResizeArray<ScreenshotWaiter>
+  /// <summary>Encoded PNG bytes.</summary>
+  Png: byte[]
+  /// <summary>Frame width in pixels.</summary>
+  Width: int
+  /// <summary>Frame height in pixels.</summary>
+  Height: int
+  /// <summary>Completed host frame index.</summary>
+  Frame: int64
+}
+
 /// <summary>
 /// Authenticated loopback HTTP and SSE server for the Mibo agent bridge.
 /// </summary>
@@ -159,10 +221,7 @@ type internal AgentServer =
   /// token, and binds the loopback listener. Accepting starts in
   /// <see cref="M:Mibo.Elmish.AgentServer.StartListening"/>.
   /// </summary>
-  /// <param name="options">Effective agent bridge options.</param>
-  /// <param name="overlay">Synthetic input overlay, or <c>ValueNone</c> when input is disabled.</param>
-  /// <param name="backend">Backend name shown by <c>GET /llms.txt</c>.</param>
-  /// <param name="runtime">Runtime name shown by <c>GET /llms.txt</c>.</param>
+  /// <param name="args">Construction arguments for the server.</param>
   /// <exception cref="T:System.ArgumentException">
   /// Thrown when options fail validation.
   /// </exception>
@@ -170,12 +229,7 @@ type internal AgentServer =
   /// Thrown when a pinned port is busy or binding fails. The default port falls
   /// back to an OS-assigned port only on <c>AddressAlreadyInUse</c>.
   /// </exception>
-  new:
-    options: AgentOptions *
-    overlay: InputOverlay voption *
-    backend: string *
-    runtime: string ->
-      AgentServer
+  new: args: AgentServerArgs -> AgentServer
 
   /// <summary>The bound loopback port.</summary>
   member Port: int
@@ -197,14 +251,7 @@ type internal AgentServer =
   /// Publishes frame statistics for HTTP readers. Call once per host frame on
   /// the game thread. The method allocates only when the profiler snapshot changes.
   /// </summary>
-  member UpdateStats:
-    frame: int64 *
-    totalTime: TimeSpan *
-    paused: bool *
-    width: int *
-    height: int *
-    profiler: FrameStats voption ->
-      unit
+  member UpdateStats: stats: AgentFrameStats -> unit
 
   /// <summary>Drains one control message without blocking.</summary>
   member TryDequeueControl: unit -> AgentControlMsg voption
@@ -218,27 +265,14 @@ type internal AgentServer =
   /// Completes all waiters in <paramref name="batch"/> with one captured PNG.
   /// Writes requested paths off the game thread and publishes SSE events.
   /// </summary>
-  member CompleteScreenshots:
-    batch: ResizeArray<ScreenshotWaiter> *
-    png: byte[] *
-    width: int *
-    height: int *
-    frame: int64 ->
-      unit
+  member CompleteScreenshots: batch: AgentScreenshotBatch -> unit
 
   /// <summary>Fails all pending waiters in <paramref name="batch"/>.</summary>
   member FailScreenshots:
     batch: ResizeArray<ScreenshotWaiter> * message: string -> unit
 
   /// <summary>Completes the active step after the final draw.</summary>
-  member CompleteStep:
-    request: StepRequest *
-    frame: int64 *
-    stepsExecuted: int *
-    shouldQuit: bool *
-    totalTime: TimeSpan *
-    paused: bool ->
-      unit
+  member CompleteStep: completion: AgentStepCompletion -> unit
 
   /// <summary>Fails the active step and releases the step slot.</summary>
   member FailStep: request: StepRequest * message: string -> unit

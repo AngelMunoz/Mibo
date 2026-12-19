@@ -4391,20 +4391,8 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         member _.Dispose() = dispose state
     }
 
-type internal AgentServer
-  (
-    options: AgentOptions,
-    overlay: InputOverlay voption,
-    backend: string,
-    runtime: string
-  ) =
-  let service =
-    AgentServer.create {
-      Options = options
-      Overlay = overlay
-      Backend = backend
-      Runtime = runtime
-    }
+type internal AgentServer(args: AgentServerArgs) =
+  let service = AgentServer.create args
 
   member _.Port = service.Port
   member _.Token = service.Token
@@ -4413,67 +4401,23 @@ type internal AgentServer
   member _.QuitRequested = service.QuitRequested
   member _.StartListening() = service.StartListening()
 
-  member _.UpdateStats
-    (
-      frame: int64,
-      totalTime: TimeSpan,
-      paused: bool,
-      width: int,
-      height: int,
-      profiler: FrameStats voption
-    ) =
-    service.UpdateStats {
-      Frame = frame
-      TotalTime = totalTime
-      Paused = paused
-      Width = width
-      Height = height
-      Profiler = profiler
-    }
+  member _.UpdateStats(stats: AgentFrameStats) = service.UpdateStats stats
 
   member _.TryDequeueControl() = service.TryDequeueControl()
 
   member _.DrainScreenshotWaiters(batch: ResizeArray<ScreenshotWaiter>) =
     service.DrainScreenshotWaiters batch
 
-  member _.CompleteScreenshots
-    (
-      batch: ResizeArray<ScreenshotWaiter>,
-      png: byte[],
-      width: int,
-      height: int,
-      frame: int64
-    ) =
-    service.CompleteScreenshots {
-      Waiters = batch
-      Png = png
-      Width = width
-      Height = height
-      Frame = frame
-    }
+  member _.CompleteScreenshots(batch: AgentScreenshotBatch) =
+    service.CompleteScreenshots batch
 
   member _.FailScreenshots
     (batch: ResizeArray<ScreenshotWaiter>, message: string)
     =
     service.FailScreenshots(batch, message)
 
-  member _.CompleteStep
-    (
-      request: StepRequest,
-      frame: int64,
-      stepsExecuted: int,
-      shouldQuit: bool,
-      totalTime: TimeSpan,
-      paused: bool
-    ) =
-    service.CompleteStep {
-      Request = request
-      Frame = frame
-      StepsExecuted = stepsExecuted
-      ShouldQuit = shouldQuit
-      TotalTime = totalTime
-      Paused = paused
-    }
+  member _.CompleteStep(completion: AgentStepCompletion) =
+    service.CompleteStep completion
 
   member _.FailStep(request: StepRequest, message: string) =
     service.FailStep(request, message)
