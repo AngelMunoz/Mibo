@@ -524,11 +524,14 @@ let tests(dispatcher: MainThreadGpuDispatcher<RaylibGpuContext>) =
 
               // Capture before any other flush. Only the capture's own
               // DrawRenderBatchActive call can make the queued rects visible.
-              let png = RaylibDiagnostics.captureScreenshotPng()
-
-              pngBytes <- png.Bytes
-              pngWidth <- png.Width
-              pngHeight <- png.Height
+              match RaylibDiagnostics.captureScreenshotPng() with
+              | Ok png ->
+                pngBytes <- png.Bytes
+                pngWidth <- png.Width
+                pngHeight <- png.Height
+              | Error error ->
+                failtest
+                  $"In-memory PNG capture failed: {ScreenshotError.message error}"
 
               // Cover the file capture API after the PNG flush happened.
               RaylibDiagnostics.captureScreenshot path)
