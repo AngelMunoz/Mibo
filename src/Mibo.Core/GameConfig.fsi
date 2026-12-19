@@ -30,6 +30,8 @@ type GameConfig = {
   Resizable: bool
   /// Window presentation mode at startup. Default: <c>Windowed</c>.
   WindowMode: WindowMode
+  /// Start with a hidden window when the backend supports it. Default: false.
+  Hidden: bool
 }
 
 module GameConfig =
@@ -48,3 +50,5 @@ module GameConfig =
   /// Set the window presentation mode at startup (windowed, borderless
   /// fullscreen, or exclusive fullscreen).
   val withWindowMode: mode: WindowMode -> config: GameConfig -> GameConfig
+  /// Start with a hidden window when the backend supports it.
+  val withHidden: config: GameConfig -> GameConfig

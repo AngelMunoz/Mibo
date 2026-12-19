@@ -52,6 +52,9 @@ type RaylibWindow(startupMode: WindowMode) =
       Raylib.SetConfigFlags(ConfigFlags.BorderlessWindowMode)
     | Fullscreen -> Raylib.SetConfigFlags(ConfigFlags.FullscreenMode)
 
+    if config.Hidden then
+      Raylib.SetConfigFlags(ConfigFlags.HiddenWindow)
+
   interface IWindow with
     member _.Mode = mode
 

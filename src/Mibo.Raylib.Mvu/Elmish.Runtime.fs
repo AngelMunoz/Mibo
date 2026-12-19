@@ -2,6 +2,7 @@ namespace Mibo.Elmish
 
 open System
 open System.Collections.Generic
+open System.IO
 open Raylib_cs
 open Mibo.Audio
 open Mibo.Diagnostics
@@ -18,11 +19,18 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
   let mutable inputServiceOpt: IInput voption = ValueNone
 
   member _.Run() =
+    let startupOpt = AgentStartup.resolve AgentHost.consoleLog program.Agent
+
     let config =
-      List.fold
-        (fun c f -> f c)
-        GameConfig.defaultConfig
-        (List.rev program.Config)
+      let resolved =
+        List.fold
+          (fun c f -> f c)
+          GameConfig.defaultConfig
+          (List.rev program.Config)
+
+      match startupOpt with
+      | ValueSome startup when startup.Hidden -> GameConfig.withHidden resolved
+      | _ -> resolved
 
     // Window flags are pre-init only (raylib ignores SetConfigFlags once the
     // window exists), so ApplyConfig runs before InitWindow.
@@ -40,8 +48,6 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     | ValueNone, ValueNone -> ()
 
     // Reverse to match add-order (the list is ::-prepended, like Config).
-    // Without this, the last renderer added would draw first, and earlier
-    // renderers would draw on top — opposite of the expected layering.
     for f in List.rev program.Renderers do
       renderers.Add(f())
 
@@ -55,97 +61,320 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     GameContext.register<IAssets> assets ctx
     GameContext.register<IWindow> (RaylibWindow(config.WindowMode)) ctx
 
-    // The audio service is registered unconditionally (like IAssets): the
-    // program's bank registrations resolve it, and Tick/Dispose run whether
-    // or not the program ever plays a sound. Paths resolve against the
-    // program's asset base path, the same rule as the asset service.
     let audio = new AudioService(program.AssetsBasePath)
     GameContext.register<IAudio> audio ctx
     GameContext.register<AudioService> audio ctx
 
-    // Only a profiler supplied with withProfiler is registered and measured.
     let profilerOpt = program.Profiler
 
     profilerOpt
     |> ValueOption.iter(fun profiler ->
       GameContext.register<FrameProfiler> profiler ctx)
 
+    let mutable overlayOpt: InputOverlay voption = ValueNone
+
     if program.HasInput then
-      let inputService = Input.create []
+      let rawInput = Input.create []
+
+      let inputService =
+        match startupOpt with
+        | ValueSome startup ->
+          let overlay =
+            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
+
+          overlayOpt <- ValueSome overlay
+          overlay :> IInput
+        | ValueNone -> rawInput
+
       GameContext.register<IInput> inputService ctx
       inputServiceOpt <- ValueSome inputService
 
-    // Run backend-specific service registrations (e.g. IInputMapper) before
-    // Init so user init code can see every registered service.
     for register in List.rev program.ServiceRegistrations do
       register ctx
 
-    // Initialize the shared loop (calls program.Init, execCmd, updateSubs).
-    loop.Init(ctx)
+    let mutable serverOpt: AgentServer voption = ValueNone
 
-    while not(loop.ShouldQuit || RaylibHelpers.windowShouldClose()) do
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.BeginFrame()
-       | ValueNone -> ())
+    try
+      // Initialize the shared loop (calls program.Init, execCmd, updateSubs).
+      loop.Init(ctx)
 
-      let dt = Raylib.GetFrameTime()
-      let elapsed = TimeSpan.FromSeconds(float dt)
+      match startupOpt with
+      | ValueSome startup ->
+        let server =
+          new AgentServer(
+            {
+              Options = startup.Options
+              Overlay = overlayOpt
+              Backend = "raylib"
+              Runtime = "mvu"
+            }
+          )
+
+        serverOpt <- ValueSome server
+        server.StartListening()
+      | ValueNone -> ()
+    with ex ->
+      match serverOpt with
+      | ValueSome server ->
+        (server :> IDisposable).Dispose()
+        serverOpt <- ValueNone
+      | ValueNone -> ()
+
+      overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
+
+      for i = 0 to renderers.Count - 1 do
+        match renderers[i] with
+        | :? IDisposable as d -> d.Dispose()
+        | _ -> ()
+
+      loop.DisposeSubs()
+      assets.Dispose()
+      audio.Dispose()
+      Raylib.CloseAudioDevice()
+      Raylib.CloseWindow()
+      reraise()
+
+    let agentClock = startupOpt.IsSome
+
+    let mutable paused =
+      match startupOpt with
+      | ValueSome startup -> startup.Options.StartPaused
+      | ValueNone -> false
+
+    let mutable activeStep: StepRequest voption = ValueNone
+    let mutable frameCount = 0L
+    let mutable simTotalTime = TimeSpan.Zero
+    let shotBatch = ResizeArray<ScreenshotWaiter>()
+
+    let agentControls: AgentHost.AgentHostControls voption =
+      serverOpt
+      |> ValueOption.map(fun server -> {
+        AgentHost.ActiveServer = server
+        AgentHost.Pause = fun () -> paused <- true
+        AgentHost.Resume = fun () -> paused <- false
+        AgentHost.BeginStep =
+          fun request ->
+            if activeStep.IsNone then
+              paused <- true
+              activeStep <- ValueSome request
+              true
+            else
+              false
+      })
+
+    let drainControls() =
+      agentControls |> ValueOption.iter AgentHost.drainControls
+
+    let mutable drawElapsed = TimeSpan.Zero
+    let mutable stepsExecuted = 0
+
+    let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
+      if agentClock then
+        simTotalTime <- simTotalTime + elapsed
+        frameCount <- frameCount + 1L
+
+      let totalTime =
+        if agentClock then
+          simTotalTime
+        else
+          TimeSpan.FromSeconds(Raylib.GetTime())
 
       let gameTime = {
-        TotalTime = TimeSpan.FromSeconds(Raylib.GetTime())
+        TotalTime = totalTime
         ElapsedGameTime = elapsed
       }
 
-      // Poll hardware input before processing messages
       inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
 
-      // Advance music streaming and fade interpolation.
-      audio.Tick(dt)
+      if tickAudio then
+        audio.Tick(float32 elapsed.TotalSeconds)
 
-      // Check for window resize and update context dimensions
-      if Raylib.IsWindowResized().AsBool() then
-        ctx.UpdateDimensions(Raylib.GetScreenWidth(), Raylib.GetScreenHeight())
-
-      // Advance the shared message-processing loop (deferred drain + FixedStep
-      // + tick + message pump + subscription diffing).
       loop.TickFrame(elapsed, gameTime) |> ignore
+      drawElapsed <- elapsed
+      stepsExecuted <- stepsExecuted + 1
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.EndUpdate()
-       | ValueNone -> ())
+    try
+      try
+        while not(
+          loop.ShouldQuit
+          || RaylibHelpers.windowShouldClose()
+          || AgentHost.serverQuit serverOpt
+        ) do
+          drainControls()
+          let quitting = loop.ShouldQuit || AgentHost.serverQuit serverOpt
 
-      Raylib.BeginDrawing()
-      Raylib.ClearBackground(Color.Black)
+          if not quitting || activeStep.IsSome then
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.BeginFrame()
+             | ValueNone -> ())
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.BeginDraw()
-       | ValueNone -> ())
+            let dt = TimeSpan.FromSeconds(float(Raylib.GetFrameTime()))
+            drawElapsed <- TimeSpan.Zero
+            stepsExecuted <- 0
+
+            if Raylib.IsWindowResized().AsBool() then
+              ctx.UpdateDimensions(
+                Raylib.GetScreenWidth(),
+                Raylib.GetScreenHeight()
+              )
+
+            match activeStep with
+            | ValueSome request ->
+              let mutable remaining = request.Frames
+
+              while remaining > 0
+                    && not(loop.ShouldQuit || AgentHost.serverQuit serverOpt) do
+                runOneStep(request.Dt, false)
+                remaining <- remaining - 1
+
+              if stepsExecuted = 0 then
+                drawElapsed <- TimeSpan.Zero
+
+              paused <- true
+            | ValueNone when not paused -> runOneStep(dt, true)
+            | ValueNone -> ()
+
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.EndUpdate()
+             | ValueNone -> ())
+
+            let drawTotal =
+              if agentClock then
+                simTotalTime
+              else
+                TimeSpan.FromSeconds(Raylib.GetTime())
+
+            let drawTime = {
+              TotalTime = drawTotal
+              ElapsedGameTime = drawElapsed
+            }
+
+            Raylib.BeginDrawing()
+            Raylib.ClearBackground(Color.Black)
+
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.BeginDraw()
+             | ValueNone -> ())
+
+            for i = 0 to renderers.Count - 1 do
+              renderers[i].Draw(ctx, loop.Model, drawTime)
+
+            (match profilerOpt with
+             | ValueSome profiler -> profiler.EndDraw()
+             | ValueNone -> ())
+
+            let profilerPath =
+              match profilerOpt with
+              | ValueSome profiler -> profiler.DrainScreenshot()
+              | ValueNone -> ValueNone
+
+            match serverOpt with
+            | ValueSome server ->
+              let count = server.DrainScreenshotWaiters(shotBatch)
+
+              if count > 0 then
+                match RaylibDiagnostics.captureScreenshotPng() with
+                | Ok png ->
+                  profilerPath
+                  |> ValueOption.iter(fun path ->
+                    AgentHost.writePngFile(path, png.Bytes))
+
+                  server.CompleteScreenshots(
+                    {
+                      Waiters = shotBatch
+                      Png = png.Bytes
+                      Width = png.Width
+                      Height = png.Height
+                      Frame = frameCount
+                    }
+                  )
+
+                  shotBatch.Clear()
+                | Error error ->
+                  server.FailScreenshots(
+                    shotBatch,
+                    ScreenshotError.message error
+                  )
+
+                  shotBatch.Clear()
+              else
+                profilerPath
+                |> ValueOption.iter(RaylibDiagnostics.captureScreenshot)
+            | ValueNone ->
+              profilerPath
+              |> ValueOption.iter(RaylibDiagnostics.captureScreenshot)
+
+            Raylib.EndDrawing()
+
+            (match serverOpt with
+             | ValueSome server ->
+               server.UpdateStats(
+                 {
+                   Frame = frameCount
+                   TotalTime = simTotalTime
+                   Paused = paused
+                   Width = ctx.WindowWidth
+                   Height = ctx.WindowHeight
+                   Profiler = AgentHost.profilerSnapshot profilerOpt
+                 }
+               )
+             | ValueNone -> ())
+
+            match activeStep, serverOpt with
+            | ValueSome request, ValueSome server ->
+              let shouldQuit = loop.ShouldQuit || AgentHost.serverQuit serverOpt
+
+              server.CompleteStep(
+                {
+                  Request = request
+                  Frame = frameCount
+                  StepsExecuted = stepsExecuted
+                  ShouldQuit = shouldQuit
+                  TotalTime = simTotalTime
+                  Paused = paused
+                }
+              )
+
+              activeStep <- ValueNone
+            | _ -> ()
+      with ex ->
+        match serverOpt with
+        | ValueSome server ->
+          activeStep
+          |> ValueOption.iter(fun request ->
+            server.FailStep(request, string ex))
+
+          if shotBatch.Count > 0 then
+            server.FailScreenshots(shotBatch, string ex)
+            shotBatch.Clear()
+
+          server.PublishCrashAndFlush(string ex)
+        | ValueNone -> ()
+
+        reraise()
+    finally
+      match serverOpt with
+      | ValueSome server ->
+        activeStep
+        |> ValueOption.iter(fun request ->
+          server.FailStep(request, "game_exited"))
+
+        if shotBatch.Count > 0 then
+          server.FailScreenshots(shotBatch, "game_exited")
+          shotBatch.Clear()
+
+        server.Dispose()
+      | ValueNone -> ()
+
+      overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
 
       for i = 0 to renderers.Count - 1 do
-        renderers[i].Draw(ctx, loop.Model, gameTime)
+        match renderers[i] with
+        | :? IDisposable as d -> d.Dispose()
+        | _ -> ()
 
-      (match profilerOpt with
-       | ValueSome profiler -> profiler.EndDraw()
-       | ValueNone -> ())
-
-      // Capture after the last draw call and before the swap, so the frame is
-      // complete.
-      (match profilerOpt with
-       | ValueSome profiler ->
-         match profiler.DrainScreenshot() with
-         | ValueSome path -> RaylibDiagnostics.captureScreenshot path
-         | ValueNone -> ()
-       | ValueNone -> ())
-
-      Raylib.EndDrawing()
-
-    for i = 0 to renderers.Count - 1 do
-      match renderers[i] with
-      | :? IDisposable as d -> d.Dispose()
-      | _ -> ()
-
-    loop.DisposeSubs()
-    (GameContext.getService<IAssets> ctx).Dispose()
-    audio.Dispose()
-    Raylib.CloseAudioDevice()
-    Raylib.CloseWindow()
+      loop.DisposeSubs()
+      (GameContext.getService<IAssets> ctx).Dispose()
+      audio.Dispose()
+      Raylib.CloseAudioDevice()
+      Raylib.CloseWindow()

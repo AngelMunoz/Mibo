@@ -68,4 +68,5 @@ type Program<'Model, 'Msg> = {
   /// <summary>Optional frame profiler. Set via <see cref="M:Mibo.Elmish.Program.withProfiler"/>.</summary>
   /// <remarks>When unset, the host measures nothing.</remarks>
   Profiler: FrameProfiler voption
+  Agent: AgentConfig voption
 }
