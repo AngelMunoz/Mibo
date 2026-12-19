@@ -228,7 +228,40 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
       reraise()
 
-  override _.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
+  member _.RunOneStep
+    (runner: AdaptiveHeadless<'Frame>, elapsed: TimeSpan, tickAudio: bool)
+    =
+    inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+
+    if tickAudio then
+      audioServiceOpt
+      |> ValueOption.iter(fun audio -> audio.Tick(float32 elapsed.TotalSeconds))
+
+    runner.Step(elapsed) |> ignore
+    frameCount <- frameCount + 1L
+    lastStepDt <- elapsed
+    stepsExecuted <- stepsExecuted + 1
+
+  member this.CapturePng
+    (target: MonoGameDiagnostics.OffscreenScreenshot voption)
+    =
+    match target with
+    | ValueSome target -> target.CapturePng()
+    | ValueNone -> MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
+
+  member this.CaptureToPath
+    (target: MonoGameDiagnostics.OffscreenScreenshot voption, path: string)
+    =
+    match target with
+    | ValueSome target ->
+      match target.CapturePng() with
+      | Ok png -> writePngFile(path, png.Bytes)
+      | Error _ ->
+        MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
+    | ValueNone ->
+      MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
+
+  override this.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Update gameTime
 
     try
@@ -243,32 +276,19 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
         if activeStep.IsNone || not stepReadyForDraw then
           if not quitting || activeStep.IsSome then
-            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
-              inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
-
-              if tickAudio then
-                audioServiceOpt
-                |> ValueOption.iter(fun audio ->
-                  audio.Tick(float32 elapsed.TotalSeconds))
-
-              runner.Step(elapsed) |> ignore
-              frameCount <- frameCount + 1L
-              lastStepDt <- elapsed
-              stepsExecuted <- stepsExecuted + 1
-
             match activeStep with
             | ValueSome request ->
               let dt = request.Dt
               let mutable remaining = request.Frames
 
               while remaining > 0 && not(runner.ShouldQuit || serverQuit()) do
-                runOneStep(dt, false)
+                this.RunOneStep(runner, dt, false)
                 remaining <- remaining - 1
 
               paused <- true
               stepReadyForDraw <- true
             | ValueNone when not paused ->
-              runOneStep(gameTime.ElapsedGameTime, true)
+              this.RunOneStep(runner, gameTime.ElapsedGameTime, true)
             | ValueNone -> lastStepDt <- TimeSpan.Zero
 
         if runner.ShouldQuit || serverQuit() then
@@ -291,7 +311,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
       reraise()
 
-  override _.Draw(gameTime: Microsoft.Xna.Framework.GameTime) =
+  override this.Draw(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Draw gameTime
 
     try
@@ -365,26 +385,10 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         | ValueSome target -> target.EndDrawAndBlit()
         | ValueNone -> ()
 
-        let capturePng() =
-          match screenshotTargetOpt with
-          | ValueSome target -> target.CapturePng()
-          | ValueNone ->
-            MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
-
-        let captureToPath(path: string) =
-          match screenshotTargetOpt with
-          | ValueSome target ->
-            match target.CapturePng() with
-            | Ok png -> writePngFile(path, png.Bytes)
-            | Error _ ->
-              MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
-          | ValueNone ->
-            MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
-
         match serverOpt with
         | ValueSome server ->
           if shotBatch.Count > 0 then
-            match capturePng() with
+            match this.CapturePng(screenshotTargetOpt) with
             | Ok png ->
               profilerPath
               |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
@@ -404,8 +408,13 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
               server.FailScreenshots(shotBatch, ScreenshotError.message error)
               shotBatch.Clear()
           else
-            profilerPath |> ValueOption.iter captureToPath
-        | ValueNone -> profilerPath |> ValueOption.iter captureToPath
+            profilerPath
+            |> ValueOption.iter(fun path ->
+              this.CaptureToPath(screenshotTargetOpt, path))
+        | ValueNone ->
+          profilerPath
+          |> ValueOption.iter(fun path ->
+            this.CaptureToPath(screenshotTargetOpt, path))
 
         (match serverOpt with
          | ValueSome server ->

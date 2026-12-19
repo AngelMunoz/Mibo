@@ -237,8 +237,54 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
       reraise()
 
+  member _.RunOneStep
+    (
+      gameTime: Microsoft.Xna.Framework.GameTime,
+      elapsed: TimeSpan,
+      tickAudio: bool
+    ) =
+    if agentClock then
+      simTotalTime <- simTotalTime + elapsed
+      frameCount <- frameCount + 1L
+
+    let totalTime = if agentClock then simTotalTime else gameTime.TotalGameTime
+
+    let loopTime = {
+      TotalTime = totalTime
+      ElapsedGameTime = elapsed
+    }
+
+    inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
+
+    if tickAudio then
+      audioServiceOpt
+      |> ValueOption.iter(fun audio -> audio.Tick(float32 elapsed.TotalSeconds))
+
+    loop.TickFrame(elapsed, loopTime) |> ignore
+    drawElapsed <- elapsed
+    stepsExecuted <- stepsExecuted + 1
+
+  member this.CapturePng
+    (target: MonoGameDiagnostics.OffscreenScreenshot voption)
+    =
+    match target with
+    | ValueSome target -> target.CapturePng()
+    | ValueNone -> MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
+
+  member this.CaptureToPath
+    (target: MonoGameDiagnostics.OffscreenScreenshot voption, path: string)
+    =
+    match target with
+    | ValueSome target ->
+      match target.CapturePng() with
+      | Ok png -> writePngFile(path, png.Bytes)
+      | Error _ ->
+        MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
+    | ValueNone ->
+      MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
+
   // ── Update: poll hardware input, then advance the shared loop.
-  override _.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
+  override this.Update(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Update gameTime
 
     try
@@ -257,37 +303,13 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
         if activeStep.IsNone || not stepReadyForDraw then
           if not quitting || activeStep.IsSome then
-            let runOneStep(elapsed: TimeSpan, tickAudio: bool) =
-              if agentClock then
-                simTotalTime <- simTotalTime + elapsed
-                frameCount <- frameCount + 1L
-
-              let totalTime =
-                if agentClock then simTotalTime else gameTime.TotalGameTime
-
-              let loopTime = {
-                TotalTime = totalTime
-                ElapsedGameTime = elapsed
-              }
-
-              inputServiceOpt |> ValueOption.iter(fun svc -> svc.Poll())
-
-              if tickAudio then
-                audioServiceOpt
-                |> ValueOption.iter(fun audio ->
-                  audio.Tick(float32 elapsed.TotalSeconds))
-
-              loop.TickFrame(elapsed, loopTime) |> ignore
-              drawElapsed <- elapsed
-              stepsExecuted <- stepsExecuted + 1
-
             match activeStep with
             | ValueSome request ->
               let dt = request.Dt
               let mutable remaining = request.Frames
 
               while remaining > 0 && not(loop.ShouldQuit || serverQuit()) do
-                runOneStep(dt, false)
+                this.RunOneStep(gameTime, dt, false)
                 remaining <- remaining - 1
 
               if stepsExecuted = 0 then
@@ -296,7 +318,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               paused <- true
               stepReadyForDraw <- true
             | ValueNone when not paused ->
-              runOneStep(gameTime.ElapsedGameTime, true)
+              this.RunOneStep(gameTime, gameTime.ElapsedGameTime, true)
             | ValueNone -> drawElapsed <- TimeSpan.Zero
 
             (match profilerOpt with
@@ -332,7 +354,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       reraise()
 
   // ── Draw: render in add-order.
-  override _.Draw(gameTime: Microsoft.Xna.Framework.GameTime) =
+  override this.Draw(gameTime: Microsoft.Xna.Framework.GameTime) =
     base.Draw gameTime
 
     try
@@ -407,26 +429,10 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         | ValueSome target -> target.EndDrawAndBlit()
         | ValueNone -> ()
 
-        let capturePng() =
-          match screenshotTargetOpt with
-          | ValueSome target -> target.CapturePng()
-          | ValueNone ->
-            MonoGameDiagnostics.captureScreenshotPng(this.GraphicsDevice)
-
-        let captureToPath(path: string) =
-          match screenshotTargetOpt with
-          | ValueSome target ->
-            match target.CapturePng() with
-            | Ok png -> writePngFile(path, png.Bytes)
-            | Error _ ->
-              MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
-          | ValueNone ->
-            MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
-
         match serverOpt with
         | ValueSome server ->
           if shotBatch.Count > 0 then
-            match capturePng() with
+            match this.CapturePng(screenshotTargetOpt) with
             | Ok png ->
               profilerPath
               |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
@@ -446,8 +452,13 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               server.FailScreenshots(shotBatch, ScreenshotError.message error)
               shotBatch.Clear()
           else
-            profilerPath |> ValueOption.iter captureToPath
-        | ValueNone -> profilerPath |> ValueOption.iter captureToPath
+            profilerPath
+            |> ValueOption.iter(fun path ->
+              this.CaptureToPath(screenshotTargetOpt, path))
+        | ValueNone ->
+          profilerPath
+          |> ValueOption.iter(fun path ->
+            this.CaptureToPath(screenshotTargetOpt, path))
 
         (match serverOpt with
          | ValueSome server ->
