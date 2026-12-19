@@ -12,7 +12,7 @@
 
 - **Core, Mvu, Adaptive, Raylib, MonoGame — Breaking:** every library package now targets `net10.0` only; the `net8.0` target is removed. Consumers must move to `net10.0` and use `FSharp.Core` 10.0.100 or newer.
 - **Core — Breaking:** `IInput` now exposes `IsKeyDown`, `IsMouseButtonDown`, and `IsGamepadButtonDown` held-state queries. External implementations must add these members. `KeyCode`, `MouseButtonCode`, and `GamepadButtonCode` now expose `tryParse`.
-- **Core:** input mapping now reads held state through `IInput`, so backend polling and synthetic input share one path.
+- **Core:** input mapping now reads held state through `IInput`, so backend polling and synthetic input share one path. **Breaking (behavioral):** on raylib, `IInputMapper.Update()` now derives `Started` and `Released` from held-state transitions instead of native edge polling, so a press and release between two `Update()` calls can be missed.
 - **Build — Breaking:** building from source requires .NET SDK `11.0.101` or a later 11.x release. Package versions are managed with Central Package Management.
 - **MonoGame:** `Mibo.MonoGame` now builds against AssimpNetter 6.0.5 (up from 6.0.4), matching MonoGame 3.8.6. Update direct `AssimpNetter` references to 6.0.5 when your project shares this dependency.
 - **Templates:** the template tooling pins Fantomas 8.1.3.

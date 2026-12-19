@@ -125,9 +125,9 @@ module ActionState =
       when 'Action: comparison
 
 /// <summary>
-/// Service interface for input mapping. The contract lives in Core; each backend
-/// supplies an implementation that polls its native API to evaluate whether each
-/// <see cref="T:Mibo.Input.Trigger"/> is held.
+/// Service interface for input mapping. The contract lives in Core; the shared
+/// implementation reads held state through <see cref="T:Mibo.Input.IInput"/>
+/// to evaluate whether each <see cref="T:Mibo.Input.Trigger"/> is held.
 /// </summary>
 type IInputMapper<'Action when 'Action: comparison> =
   abstract CurrentState: ActionState<'Action>

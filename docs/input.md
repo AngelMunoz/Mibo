@@ -79,7 +79,7 @@ let update msg model =
         struct ({ model with Actions = actions }, Cmd.none)
 ```
 
-For a zero-subscription alternative, register an `IInputMapper<'Action>` service via the per-backend builder (`RaylibProgram.withInputMapper` / `MonoGameProgram.withInputMapper`; the builder is backend-specific because it instantiates the backend's mapper):
+For a zero-subscription alternative, register an `IInputMapper<'Action>` service via `RaylibProgram.withInputMapper` / `MonoGameProgram.withInputMapper`:
 
 ```fsharp
 // raylib backend:
@@ -89,7 +89,9 @@ program |> RaylibProgram.withInputMapper map
 program |> MonoGameProgram.withInputMapper map
 ```
 
-This registers `IInput` automatically; you can then query the `IInputMapper<'Action>` service inline. (The `InputMapper.subscribe` subscription path above is backend-neutral and works on either backend without a per-backend builder.)
+This registers `IInput` automatically; you can then query the `IInputMapper<'Action>` service inline. Both backends share the `Mibo.Core` mapper, which reads held state through `IInput` (`IsKeyDown`, `IsMouseButtonDown`, and `IsGamepadButtonDown`). On `Update()`, both backends derive `Started` and `Released` from held-state transitions, so a press and release that both finish before the next `Update()` call can be missed. (The `InputMapper.subscribe` subscription path above uses input deltas and stays backend-neutral.)
+
+`KeyCode.tryParse`, `MouseButtonCode.tryParse`, and `GamepadButtonCode.tryParse` parse backend-neutral names without regard to case and return `ValueNone` for `Unknown` or unrecognized input.
 
 `ActionState` gives you three sets each frame:
 
