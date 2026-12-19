@@ -195,7 +195,10 @@ type ScreenshotError =
   | InvalidSize
   /// <summary>No offscreen capture target is active.</summary>
   | NoTarget
-  /// <summary>The backend failed to encode the captured frame.</summary>
+  /// <summary>
+  /// The backend failed to read back or encode the captured frame. Backends
+  /// convert unexpected encoder exceptions into a readable <c>detail</c> text.
+  /// </summary>
   | EncodeFailed of detail: string
 
 /// <summary>Helpers for screenshot failures.</summary>

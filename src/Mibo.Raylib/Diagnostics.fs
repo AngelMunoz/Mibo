@@ -10,26 +10,37 @@ open Raylib_cs
 module RaylibDiagnostics =
 
   let inline withScreenImage
-    ([<InlineIfLambda>] encode: Image -> int -> int -> 'T)
-    : 'T =
+    ([<InlineIfLambda>] encode:
+      Image -> int -> int -> Result<'T, ScreenshotError>)
+    : Result<'T, ScreenshotError> =
     // Draw calls can still sit in the render batch at this point. Flush the
     // batch before reading the screen so the capture includes the whole frame.
     Rlgl.DrawRenderBatchActive()
     let width = Raylib.GetRenderWidth()
     let height = Raylib.GetRenderHeight()
-    let pixels = Rlgl.ReadScreenPixels(width, height)
 
-    try
-      // rlgl hands back rows in top to bottom order with alpha forced to 255.
-      let mutable image = Image()
-      image.Data <- NativePtr.toVoidPtr pixels
-      image.Width <- width
-      image.Height <- height
-      image.Mipmaps <- 1
-      image.Format <- PixelFormat.UncompressedR8G8B8A8
-      encode image width height
-    finally
-      Raylib.MemFree(NativePtr.toVoidPtr pixels)
+    if width <= 0 || height <= 0 then
+      Error ScreenshotError.InvalidSize
+    else
+      let pixels = Rlgl.ReadScreenPixels(width, height)
+
+      if NativePtr.toNativeInt pixels = 0n then
+        Error(
+          ScreenshotError.EncodeFailed
+            "Rlgl.ReadScreenPixels returned no pixel data."
+        )
+      else
+        try
+          // rlgl hands back rows in top to bottom order with alpha forced to 255.
+          let mutable image = Image()
+          image.Data <- NativePtr.toVoidPtr pixels
+          image.Width <- width
+          image.Height <- height
+          image.Mipmaps <- 1
+          image.Format <- PixelFormat.UncompressedR8G8B8A8
+          encode image width height
+        finally
+          Raylib.MemFree(NativePtr.toVoidPtr pixels)
 
   /// <summary>
   /// Saves the current frame buffer to a PNG file at the given path.
@@ -41,19 +52,22 @@ module RaylibDiagnostics =
   /// so expect one slow frame per capture.
   /// </remarks>
   let captureScreenshot(path: string) : unit =
-    let dir = Path.GetDirectoryName(path)
-
-    if not(String.IsNullOrEmpty dir) then
-      Directory.CreateDirectory(dir) |> ignore
-
     withScreenImage(fun image _ _ ->
+      let dir = Path.GetDirectoryName(path)
+
+      if not(String.IsNullOrEmpty dir) then
+        Directory.CreateDirectory(dir) |> ignore
+
       // AnsiBuffer is a ref struct without IDisposable, so no `use` here.
       let pathBuffer = AnsiBuffer(path)
 
       try
         Raylib.ExportImage(image, pathBuffer.AsPointer()) |> ignore
       finally
-        pathBuffer.Dispose())
+        pathBuffer.Dispose()
+
+      Ok())
+    |> ignore
 
   let captureScreenshotPng() : Result<ScreenshotPng, ScreenshotError> =
     withScreenImage(fun image width height ->

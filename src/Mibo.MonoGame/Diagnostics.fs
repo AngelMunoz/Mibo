@@ -12,20 +12,23 @@ module MonoGameDiagnostics =
 
   let captureScreenshotToStream
     (device: GraphicsDevice, stream: Stream)
-    : ScreenshotSize =
+    : Result<ScreenshotSize, ScreenshotError> =
     let parameters = device.PresentationParameters
     let width = parameters.BackBufferWidth
     let height = parameters.BackBufferHeight
 
-    let data = Array.zeroCreate<Color>(width * height)
-    device.GetBackBufferData(data)
+    if width <= 0 || height <= 0 then
+      Error ScreenshotError.InvalidSize
+    else
+      let data = Array.zeroCreate<Color>(width * height)
+      device.GetBackBufferData(data)
 
-    use texture =
-      new Texture2D(device, width, height, false, SurfaceFormat.Color)
+      use texture =
+        new Texture2D(device, width, height, false, SurfaceFormat.Color)
 
-    texture.SetData(data)
-    texture.SaveAsPng(stream, width, height)
-    { Width = width; Height = height }
+      texture.SetData(data)
+      texture.SaveAsPng(stream, width, height)
+      Ok { Width = width; Height = height }
 
   /// <summary>
   /// Saves the back buffer to a PNG file at the given path.
@@ -38,25 +41,28 @@ module MonoGameDiagnostics =
   /// one slow frame per capture.
   /// </remarks>
   let captureScreenshot (device: GraphicsDevice) (path: string) : unit =
-    let dir = Path.GetDirectoryName(path)
+    let parameters = device.PresentationParameters
 
-    if not(String.IsNullOrEmpty dir) then
-      Directory.CreateDirectory(dir) |> ignore
+    if parameters.BackBufferWidth > 0 && parameters.BackBufferHeight > 0 then
+      let dir = Path.GetDirectoryName(path)
 
-    use stream = File.Create(path)
-    captureScreenshotToStream(device, stream) |> ignore
+      if not(String.IsNullOrEmpty dir) then
+        Directory.CreateDirectory(dir) |> ignore
+
+      use stream = File.Create(path)
+      captureScreenshotToStream(device, stream) |> ignore
 
   let captureScreenshotPng
     (device: GraphicsDevice)
     : Result<ScreenshotPng, ScreenshotError> =
     try
       use stream = new MemoryStream()
-      let size = captureScreenshotToStream(device, stream)
 
-      Ok {
+      captureScreenshotToStream(device, stream)
+      |> Result.map(fun size -> {
         Bytes = stream.ToArray()
         Width = size.Width
         Height = size.Height
-      }
+      })
     with ex ->
       Error(ScreenshotError.EncodeFailed ex.Message)

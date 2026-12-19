@@ -122,6 +122,8 @@ With `Step` you drive the clock yourself, so read the cost fields (`UpdateMs`, `
 
 In an MVU game the request belongs to a command, as the wiring example shows: the message asks, the effect queues. In an adaptive game the `Update` phase can call it directly, because that phase is imperative by design.
 
+For in-memory captures, backends expose `captureScreenshotPng` on `RaylibDiagnostics` (`unit -> Result<ScreenshotPng, ScreenshotError>`) and `MonoGameDiagnostics` (`GraphicsDevice -> Result<ScreenshotPng, ScreenshotError>`). `ScreenshotPng` contains `Bytes`, `Width`, and `Height`. `ScreenshotError` reports `InvalidSize` (non-positive dimensions), `NoTarget` (no active offscreen target), or `EncodeFailed detail`. Call `captureScreenshotPng` after the last draw call of the frame and before present/swap.
+
 ## Turning measurement on and off
 
 `profiler.Enabled` turns measurement on and off at any time, from any code that holds the profiler. While it is off, every stamp and every request does nothing. Turning it back on starts a fresh window, so the time spent off never shows up as a frame spike. A typical use is an F key style toggle behind an input action, or flipping it off once a tuning session ends.
