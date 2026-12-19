@@ -10,6 +10,7 @@
     <InternalsVisibleTo Include="Mibo.Raylib" />
     <InternalsVisibleTo Include="Mibo.Raylib.Tests" />
     <InternalsVisibleTo Include="Mibo.MonoGame" />
+    <InternalsVisibleTo Include="Mibo.MonoGame.Tests" />
     <InternalsVisibleTo Include="Mibo.Mvu" />
     <InternalsVisibleTo Include="Mibo.Mvu.Tests" />
     <InternalsVisibleTo Include="Mibo.Adaptive.Mibo" />
@@ -49,10 +50,12 @@
     <Compile Include="Audio.fs" />
     <Compile Include="Input.fsi" />
     <Compile Include="Input.fs" />
-    <Compile Include="InputMapper.fsi" />
-    <Compile Include="InputMapper.fs" />
     <Compile Include="InputServices.fsi" />
     <Compile Include="InputServices.fs" />
+    <Compile Include="InputMapper.fsi" />
+    <Compile Include="InputMapper.fs" />
+    <Compile Include="InputOverlay.fsi" />
+    <Compile Include="InputOverlay.fs" />
     <Compile Include="Layout/Grid2D.fsi" />
     <Compile Include="Layout/Grid2D.fs" />
     <Compile Include="Layout/Spatial2D.fsi" />

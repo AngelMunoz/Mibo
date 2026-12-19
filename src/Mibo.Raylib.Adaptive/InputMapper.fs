@@ -4,8 +4,8 @@ open Mibo.Elmish
 open Mibo.Adaptive
 
 // The adaptive input mapping surface for the raylib backend. The
-// runtime-neutral delta-attachment logic lives in Mibo.Raylib (module
-// InputMapperDeltas); the MVU counterparts of the subscriptions here live in
+// runtime-neutral delta-attachment logic lives in Mibo.Core (module
+// InputMapper); the MVU counterparts of the subscriptions here live in
 // Mibo.Raylib.Mvu. All members keep their home in the
 // Mibo.Input.InputMapper module.
 
@@ -73,7 +73,9 @@ module InputMapper =
     (actions: cval<ActionState<'Action>>)
     (ctx: GameContext)
     : AdaptiveSub =
-    AdaptiveInput.subscribe (InputMapperDeltas.attachDeltas getMap ctx) actions
+    AdaptiveInput.subscribe
+      (fun emit -> InputMapper.attachDeltas(getMap, ctx, emit))
+      actions
 
   /// <summary>
   /// Adaptive subscription variant for a fixed (non-changing) InputMap.

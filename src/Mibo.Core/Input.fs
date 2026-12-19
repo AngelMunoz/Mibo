@@ -341,9 +341,180 @@ type MouseCapture =
 type IInput =
   abstract Poll: unit -> unit
   abstract SetMouseCapture: MouseCapture -> unit
+  abstract IsKeyDown: key: KeyCode -> bool
+  abstract IsMouseButtonDown: button: MouseButtonCode -> bool
+  abstract IsGamepadButtonDown: player: int * button: GamepadButtonCode -> bool
   abstract KeyboardDelta: IObservable<KeyboardDelta>
   abstract MouseDelta: IObservable<MouseDelta>
   abstract TouchDelta: IObservable<TouchDelta>
   abstract GamepadDelta: IObservable<GamepadDelta>
   abstract GamepadConnection: IObservable<GamepadConnection>
   abstract GestureDelta: IObservable<GestureDelta>
+
+module KeyCode =
+  let tryParse(text: string) : KeyCode voption =
+    if String.IsNullOrWhiteSpace text then
+      ValueNone
+    else
+      match text.Trim().ToLowerInvariant() with
+      | "a" -> ValueSome KeyCode.A
+      | "b" -> ValueSome KeyCode.B
+      | "c" -> ValueSome KeyCode.C
+      | "d" -> ValueSome KeyCode.D
+      | "e" -> ValueSome KeyCode.E
+      | "f" -> ValueSome KeyCode.F
+      | "g" -> ValueSome KeyCode.G
+      | "h" -> ValueSome KeyCode.H
+      | "i" -> ValueSome KeyCode.I
+      | "j" -> ValueSome KeyCode.J
+      | "k" -> ValueSome KeyCode.K
+      | "l" -> ValueSome KeyCode.L
+      | "m" -> ValueSome KeyCode.M
+      | "n" -> ValueSome KeyCode.N
+      | "o" -> ValueSome KeyCode.O
+      | "p" -> ValueSome KeyCode.P
+      | "q" -> ValueSome KeyCode.Q
+      | "r" -> ValueSome KeyCode.R
+      | "s" -> ValueSome KeyCode.S
+      | "t" -> ValueSome KeyCode.T
+      | "u" -> ValueSome KeyCode.U
+      | "v" -> ValueSome KeyCode.V
+      | "w" -> ValueSome KeyCode.W
+      | "x" -> ValueSome KeyCode.X
+      | "y" -> ValueSome KeyCode.Y
+      | "z" -> ValueSome KeyCode.Z
+      | "d0" -> ValueSome KeyCode.D0
+      | "d1" -> ValueSome KeyCode.D1
+      | "d2" -> ValueSome KeyCode.D2
+      | "d3" -> ValueSome KeyCode.D3
+      | "d4" -> ValueSome KeyCode.D4
+      | "d5" -> ValueSome KeyCode.D5
+      | "d6" -> ValueSome KeyCode.D6
+      | "d7" -> ValueSome KeyCode.D7
+      | "d8" -> ValueSome KeyCode.D8
+      | "d9" -> ValueSome KeyCode.D9
+      | "f1" -> ValueSome KeyCode.F1
+      | "f2" -> ValueSome KeyCode.F2
+      | "f3" -> ValueSome KeyCode.F3
+      | "f4" -> ValueSome KeyCode.F4
+      | "f5" -> ValueSome KeyCode.F5
+      | "f6" -> ValueSome KeyCode.F6
+      | "f7" -> ValueSome KeyCode.F7
+      | "f8" -> ValueSome KeyCode.F8
+      | "f9" -> ValueSome KeyCode.F9
+      | "f10" -> ValueSome KeyCode.F10
+      | "f11" -> ValueSome KeyCode.F11
+      | "f12" -> ValueSome KeyCode.F12
+      | "up" -> ValueSome KeyCode.Up
+      | "down" -> ValueSome KeyCode.Down
+      | "left" -> ValueSome KeyCode.Left
+      | "right" -> ValueSome KeyCode.Right
+      | "pageup" -> ValueSome KeyCode.PageUp
+      | "pagedown" -> ValueSome KeyCode.PageDown
+      | "home" -> ValueSome KeyCode.Home
+      | "end" -> ValueSome KeyCode.End
+      | "insert" -> ValueSome KeyCode.Insert
+      | "delete" -> ValueSome KeyCode.Delete
+      | "space" -> ValueSome KeyCode.Space
+      | "enter" -> ValueSome KeyCode.Enter
+      | "escape" -> ValueSome KeyCode.Escape
+      | "tab" -> ValueSome KeyCode.Tab
+      | "backspace" -> ValueSome KeyCode.Backspace
+      | "capslock" -> ValueSome KeyCode.CapsLock
+      | "leftshift" -> ValueSome KeyCode.LeftShift
+      | "rightshift" -> ValueSome KeyCode.RightShift
+      | "leftcontrol" -> ValueSome KeyCode.LeftControl
+      | "rightcontrol" -> ValueSome KeyCode.RightControl
+      | "leftalt" -> ValueSome KeyCode.LeftAlt
+      | "rightalt" -> ValueSome KeyCode.RightAlt
+      | "leftsuper" -> ValueSome KeyCode.LeftSuper
+      | "rightsuper" -> ValueSome KeyCode.RightSuper
+      | "grave" -> ValueSome KeyCode.Grave
+      | "minus" -> ValueSome KeyCode.Minus
+      | "equal" -> ValueSome KeyCode.Equal
+      | "leftbracket" -> ValueSome KeyCode.LeftBracket
+      | "rightbracket" -> ValueSome KeyCode.RightBracket
+      | "backslash" -> ValueSome KeyCode.Backslash
+      | "semicolon" -> ValueSome KeyCode.Semicolon
+      | "apostrophe" -> ValueSome KeyCode.Apostrophe
+      | "comma" -> ValueSome KeyCode.Comma
+      | "period" -> ValueSome KeyCode.Period
+      | "slash" -> ValueSome KeyCode.Slash
+      | "kp0" -> ValueSome KeyCode.Kp0
+      | "kp1" -> ValueSome KeyCode.Kp1
+      | "kp2" -> ValueSome KeyCode.Kp2
+      | "kp3" -> ValueSome KeyCode.Kp3
+      | "kp4" -> ValueSome KeyCode.Kp4
+      | "kp5" -> ValueSome KeyCode.Kp5
+      | "kp6" -> ValueSome KeyCode.Kp6
+      | "kp7" -> ValueSome KeyCode.Kp7
+      | "kp8" -> ValueSome KeyCode.Kp8
+      | "kp9" -> ValueSome KeyCode.Kp9
+      | "kpdecimal" -> ValueSome KeyCode.KpDecimal
+      | "kpdivide" -> ValueSome KeyCode.KpDivide
+      | "kpmultiply" -> ValueSome KeyCode.KpMultiply
+      | "kpsubtract" -> ValueSome KeyCode.KpSubtract
+      | "kpadd" -> ValueSome KeyCode.KpAdd
+      | "kpenter" -> ValueSome KeyCode.KpEnter
+      | "kpequal" -> ValueSome KeyCode.KpEqual
+      | "printscreen" -> ValueSome KeyCode.PrintScreen
+      | "scrolllock" -> ValueSome KeyCode.ScrollLock
+      | "pause" -> ValueSome KeyCode.Pause
+      | "menu" -> ValueSome KeyCode.Menu
+      | "numlock" -> ValueSome KeyCode.NumLock
+      | "esc" -> ValueSome KeyCode.Escape
+      | "0" -> ValueSome KeyCode.D0
+      | "1" -> ValueSome KeyCode.D1
+      | "2" -> ValueSome KeyCode.D2
+      | "3" -> ValueSome KeyCode.D3
+      | "4" -> ValueSome KeyCode.D4
+      | "5" -> ValueSome KeyCode.D5
+      | "6" -> ValueSome KeyCode.D6
+      | "7" -> ValueSome KeyCode.D7
+      | "8" -> ValueSome KeyCode.D8
+      | "9" -> ValueSome KeyCode.D9
+      | _ -> ValueNone
+
+module MouseButtonCode =
+  let tryParse(text: string) : MouseButtonCode voption =
+    if String.IsNullOrWhiteSpace text then
+      ValueNone
+    else
+      match text.Trim().ToLowerInvariant() with
+      | "left" -> ValueSome MouseButtonCode.Left
+      | "right" -> ValueSome MouseButtonCode.Right
+      | "middle" -> ValueSome MouseButtonCode.Middle
+      | "extra1" -> ValueSome MouseButtonCode.Extra1
+      | "extra2" -> ValueSome MouseButtonCode.Extra2
+      | "extra3" -> ValueSome MouseButtonCode.Extra3
+      | "extra4" -> ValueSome MouseButtonCode.Extra4
+      | _ -> ValueNone
+
+module GamepadButtonCode =
+  let tryParse(text: string) : GamepadButtonCode voption =
+    if String.IsNullOrWhiteSpace text then
+      ValueNone
+    else
+      match text.Trim().ToLowerInvariant() with
+      | "faceup" -> ValueSome GamepadButtonCode.FaceUp
+      | "faceright" -> ValueSome GamepadButtonCode.FaceRight
+      | "facedown" -> ValueSome GamepadButtonCode.FaceDown
+      | "faceleft" -> ValueSome GamepadButtonCode.FaceLeft
+      | "leftshoulder" -> ValueSome GamepadButtonCode.LeftShoulder
+      | "rightshoulder" -> ValueSome GamepadButtonCode.RightShoulder
+      | "lefttrigger" -> ValueSome GamepadButtonCode.LeftTrigger
+      | "righttrigger" -> ValueSome GamepadButtonCode.RightTrigger
+      | "leftstick" -> ValueSome GamepadButtonCode.LeftStick
+      | "rightstick" -> ValueSome GamepadButtonCode.RightStick
+      | "select" -> ValueSome GamepadButtonCode.Select
+      | "start" -> ValueSome GamepadButtonCode.Start
+      | "home" -> ValueSome GamepadButtonCode.Home
+      | "dpadup" -> ValueSome GamepadButtonCode.DPadUp
+      | "dpadright" -> ValueSome GamepadButtonCode.DPadRight
+      | "dpaddown" -> ValueSome GamepadButtonCode.DPadDown
+      | "dpadleft" -> ValueSome GamepadButtonCode.DPadLeft
+      | "y" -> ValueSome GamepadButtonCode.FaceUp
+      | "b" -> ValueSome GamepadButtonCode.FaceRight
+      | "a" -> ValueSome GamepadButtonCode.FaceDown
+      | "x" -> ValueSome GamepadButtonCode.FaceLeft
+      | _ -> ValueNone

@@ -1,6 +1,5 @@
 namespace Mibo.Input
 
-open Microsoft.Xna.Framework.Input
 open Mibo.Elmish
 
 module InputMapper =
@@ -24,13 +23,4 @@ module InputMapper =
     toMsg: (ActionState<'Action> -> 'Msg) ->
     ctx: GameContext ->
       Sub<'Msg>
-      when 'Action: comparison
-
-  /// <summary>
-  /// Creates the backend-specific <see cref="T:Mibo.Input.IInputMapper`1"/> service.
-  /// Polls MonoGame state on each <c>Update()</c>. Registered into GameContext
-  /// by the runtime host when <c>MonoGameProgram.withInputMapper</c> is set.
-  /// </summary>
-  val internal createService:
-    initialMap: InputMap<'Action> -> IInputMapper<'Action>
       when 'Action: comparison

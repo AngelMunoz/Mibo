@@ -655,4 +655,23 @@ module Input =
           match capture with
           | MouseCapture.Captured -> Raylib.DisableCursor()
           | MouseCapture.Free -> Raylib.EnableCursor()
+
+        member _.IsKeyDown(key) =
+          key <> KeyCode.Unknown
+          && Raylib.IsKeyDown(KeyCode.toRaylibKey key).AsBool()
+
+        member _.IsMouseButtonDown(button) =
+          button <> MouseButtonCode.Unknown
+          && Raylib
+              .IsMouseButtonDown(MouseButtonCode.toRaylibButton button)
+              .AsBool()
+
+        member _.IsGamepadButtonDown(player, button) =
+          button <> GamepadButtonCode.Unknown
+          && Raylib
+              .IsGamepadButtonDown(
+                player,
+                GamepadButtonCode.toRaylibButton button
+              )
+              .AsBool()
     }

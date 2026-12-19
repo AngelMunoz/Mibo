@@ -1,6 +1,7 @@
 namespace Mibo.Input
 
 open System
+open System.Collections.Generic
 open Mibo.Elmish
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -184,13 +185,29 @@ module ActionState =
   }
 
 /// <summary>
-/// Service interface for input mapping. The contract lives in Core; each backend
-/// supplies an implementation that polls its native API to evaluate whether each
-/// <see cref="T:Mibo.Input.Trigger"/> is held.
+/// Service interface for input mapping. The contract lives in Core; the shared
+/// implementation reads held state through <see cref="T:Mibo.Input.IInput"/>
+/// to evaluate whether each <see cref="T:Mibo.Input.Trigger"/> is held.
 /// </summary>
 type IInputMapper<'Action when 'Action: comparison> =
   abstract CurrentState: ActionState<'Action>
   abstract Update: unit -> unit
+
+type InputMapperState<'Action when 'Action: comparison> = {
+  mutable Map: InputMap<'Action>
+  mutable LookupMap: InputMap<'Action>
+  TriggerLookup: Dictionary<Trigger, 'Action list>
+  ComboStates: Dictionary<Set<KeyCode>, bool>
+  mutable HeldActions: HashSet<'Action>
+  mutable HeldScratch: HashSet<'Action>
+  StartedScratch: HashSet<'Action>
+  ReleasedScratch: HashSet<'Action>
+  HeldTriggersScratch: HashSet<Trigger>
+  IsKeyDown: KeyCode -> bool
+  IsMouseButtonDown: MouseButtonCode -> bool
+  IsGamepadButtonDown: int -> GamepadButtonCode -> bool
+  mutable State: ActionState<'Action>
+}
 
 /// <summary>Service accessors for the registered <see cref="T:Mibo.Input.IInputMapper`1"/>.</summary>
 module InputMapper =
@@ -211,3 +228,209 @@ module InputMapper =
     | ValueNone ->
       failwith
         "IInputMapper service not registered. Add RaylibProgram.withInputMapper or MonoGameProgram.withInputMapper to your program."
+
+  let createLookup(map: InputMap<'Action>) =
+    let lookup = Dictionary<Trigger, 'Action list>(HashIdentity.Structural)
+
+    for kv in map.TriggerToActions do
+      lookup.[kv.Key] <- kv.Value
+
+    lookup
+
+  let toSet<'T when 'T: comparison>(source: HashSet<'T>) : Set<'T> =
+    if source.Count = 0 then
+      Set.empty
+    else
+      let mutable acc = Set.empty
+
+      for item in source do
+        acc <- acc.Add item
+
+      acc
+
+  let toValues<'Action when 'Action: comparison>
+    (held: HashSet<'Action>)
+    : Map<'Action, float32> =
+    if held.Count = 0 then
+      Map.empty
+    else
+      let mutable acc = Map.empty
+
+      for action in held do
+        acc <- Map.add action 1.0f acc
+
+      acc
+
+  let update
+    (state: InputMapperState<'Action>, pressed: Trigger[], released: Trigger[])
+    : ActionState<'Action> =
+    let map = state.Map
+
+    let lookup =
+      if obj.ReferenceEquals(map, state.LookupMap) then
+        state.TriggerLookup
+      else
+        state.LookupMap <- map
+        state.TriggerLookup.Clear()
+
+        for kv in map.TriggerToActions do
+          state.TriggerLookup.[kv.Key] <- kv.Value
+
+        state.TriggerLookup
+
+    let prevHeld = state.HeldActions
+    let comboStates = state.ComboStates
+    let started = state.StartedScratch
+    let releasedSet = state.ReleasedScratch
+    let held = state.HeldScratch
+    let heldTriggers = state.HeldTriggersScratch
+
+    started.Clear()
+    releasedSet.Clear()
+    held.Clear()
+    heldTriggers.Clear()
+
+    let startIfNew(a: 'Action) =
+      if not(prevHeld.Contains a) then
+        started.Add a |> ignore
+
+    for kv in lookup do
+      let isDown =
+        match kv.Key with
+        | Key k -> state.IsKeyDown k
+        | KeyCombo keys -> keys |> Set.forall state.IsKeyDown
+        | MouseButton b -> state.IsMouseButtonDown b
+        | GamepadButton(p, b) -> state.IsGamepadButtonDown p b
+
+      if isDown then
+        heldTriggers.Add kv.Key |> ignore
+
+        for a in kv.Value do
+          held.Add a |> ignore
+
+      match kv.Key with
+      | KeyCombo keys ->
+        let wasHeld =
+          match comboStates.TryGetValue keys with
+          | true, wasDown -> wasDown
+          | _ -> false
+
+        comboStates.[keys] <- isDown
+
+        if isDown && not wasHeld then
+          for a in kv.Value do
+            startIfNew a
+        elif not isDown && wasHeld then
+          for a in kv.Value do
+            releasedSet.Add a |> ignore
+      | _ -> ()
+
+    for t in pressed do
+      match lookup.TryGetValue t with
+      | true, actions ->
+        for a in actions do
+          startIfNew a
+      | _ -> ()
+
+    for t in released do
+      match lookup.TryGetValue t with
+      | true, actions ->
+        for a in actions do
+          releasedSet.Add a |> ignore
+      | _ -> ()
+
+    releasedSet.ExceptWith(held)
+
+    let next = {
+      Held = toSet held
+      Started = toSet started
+      Released = toSet releasedSet
+      Values = toValues held
+      HeldTriggers = toSet heldTriggers
+    }
+
+    state.HeldActions <- held
+    state.HeldScratch <- prevHeld
+    state.State <- next
+    next
+
+  let createState
+    (input: IInput, initialMap: InputMap<'Action>)
+    : InputMapperState<'Action> = {
+    Map = initialMap
+    LookupMap = initialMap
+    TriggerLookup = createLookup initialMap
+    ComboStates = Dictionary<Set<KeyCode>, bool>(HashIdentity.Structural)
+    HeldActions = HashSet<'Action>(HashIdentity.Structural)
+    HeldScratch = HashSet<'Action>(HashIdentity.Structural)
+    StartedScratch = HashSet<'Action>(HashIdentity.Structural)
+    ReleasedScratch = HashSet<'Action>(HashIdentity.Structural)
+    HeldTriggersScratch = HashSet<Trigger>(HashIdentity.Structural)
+    IsKeyDown = fun key -> input.IsKeyDown key
+    IsMouseButtonDown = fun button -> input.IsMouseButtonDown button
+    IsGamepadButtonDown =
+      fun player button -> input.IsGamepadButtonDown(player, button)
+    State = ActionState.empty
+  }
+
+  let internal attachDeltas
+    (
+      getMap: unit -> InputMap<'Action>,
+      ctx: GameContext,
+      emit: ActionState<'Action> -> unit
+    ) : IDisposable =
+    let input = Input.getService ctx
+    let state = createState(input, getMap())
+
+    let doBuild (pressed: Trigger[]) (released: Trigger[]) =
+      state.Map <- getMap()
+      let next = update(state, pressed, released)
+      emit next
+
+    let subKey: IDisposable =
+      input.KeyboardDelta.Subscribe(fun (d: KeyboardDelta) ->
+        if d.Pressed.Length > 0 || d.Released.Length > 0 then
+          let pressed = d.Pressed |> Array.map Key
+          let released = d.Released |> Array.map Key
+          doBuild pressed released)
+
+    let subMouse: IDisposable =
+      input.MouseDelta.Subscribe(fun (d: MouseDelta) ->
+        if d.Buttons.Pressed.Length > 0 || d.Buttons.Released.Length > 0 then
+          let pressed = d.Buttons.Pressed |> Array.map Trigger.MouseButton
+          let released = d.Buttons.Released |> Array.map Trigger.MouseButton
+          doBuild pressed released)
+
+    let subGamepad: IDisposable =
+      input.GamepadDelta.Subscribe(fun (d: GamepadDelta) ->
+        if d.Buttons.Pressed.Length > 0 || d.Buttons.Released.Length > 0 then
+          let pressed =
+            d.Buttons.Pressed
+            |> Array.map(fun b -> Trigger.GamepadButton(d.PlayerIndex, b))
+
+          let released =
+            d.Buttons.Released
+            |> Array.map(fun b -> Trigger.GamepadButton(d.PlayerIndex, b))
+
+          doBuild pressed released)
+
+    {
+      new IDisposable with
+        member _.Dispose() =
+          subKey.Dispose()
+          subMouse.Dispose()
+          subGamepad.Dispose()
+    }
+
+  let internal createService
+    (input: IInput, initialMap: InputMap<'Action>)
+    : IInputMapper<'Action> =
+    let state = createState(input, initialMap)
+
+    {
+      new IInputMapper<'Action> with
+        member _.CurrentState = state.State
+
+        member _.Update() =
+          update(state, Array.empty<Trigger>, Array.empty<Trigger>) |> ignore
+    }

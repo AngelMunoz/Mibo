@@ -20,8 +20,6 @@
     <Compile Include="Window.fs" />
     <Compile Include="Input.fsi" />
     <Compile Include="Input.fs" />
-    <Compile Include="InputMapperDeltas.fsi" />
-    <Compile Include="InputMapperDeltas.fs" />
     <Compile Include="Animation3D.fsi" />
     <Compile Include="Animation3D.fs" />
     <Compile Include="Assets.fsi" />
