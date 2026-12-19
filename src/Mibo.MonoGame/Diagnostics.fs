@@ -63,7 +63,7 @@ module MonoGameDiagnostics =
     inherit IDisposable
     abstract BeginDraw: unit -> unit
     abstract EndDrawAndBlit: unit -> unit
-    abstract CapturePng: unit -> ScreenshotPng
+    abstract CapturePng: unit -> Result<ScreenshotPng, ScreenshotError>
 
   type OffscreenScreenshotState = {
     Device: GraphicsDevice
@@ -146,25 +146,28 @@ module MonoGameDiagnostics =
 
     let capturePng(state: OffscreenScreenshotState) =
       match state.Target with
-      | ValueNone -> invalidOp "No offscreen screenshot target is active."
+      | ValueNone -> Error ScreenshotError.NoTarget
       | ValueSome value ->
-        let data = Array.zeroCreate<Color>(state.Width * state.Height)
-        value.GetData(data)
-        use stream = new MemoryStream()
+        try
+          let data = Array.zeroCreate<Color>(state.Width * state.Height)
+          value.GetData(data)
+          use stream = new MemoryStream()
 
-        encodeColors {
-          Device = state.Device
-          Width = state.Width
-          Height = state.Height
-          Data = data
-          Stream = stream
-        }
+          encodeColors {
+            Device = state.Device
+            Width = state.Width
+            Height = state.Height
+            Data = data
+            Stream = stream
+          }
 
-        {
-          Bytes = stream.ToArray()
-          Width = state.Width
-          Height = state.Height
-        }
+          Ok {
+            Bytes = stream.ToArray()
+            Width = state.Width
+            Height = state.Height
+          }
+        with ex ->
+          Error(ScreenshotError.EncodeFailed ex.Message)
 
     let dispose(state: OffscreenScreenshotState) =
       activeTarget <- ValueNone
@@ -212,12 +215,17 @@ module MonoGameDiagnostics =
     use stream = File.Create(path)
     captureScreenshotToStream(device, stream) |> ignore
 
-  let captureScreenshotPng(device: GraphicsDevice) : ScreenshotPng =
-    use stream = new MemoryStream()
-    let size = captureScreenshotToStream(device, stream)
+  let captureScreenshotPng
+    (device: GraphicsDevice)
+    : Result<ScreenshotPng, ScreenshotError> =
+    try
+      use stream = new MemoryStream()
+      let size = captureScreenshotToStream(device, stream)
 
-    {
-      Bytes = stream.ToArray()
-      Width = size.Width
-      Height = size.Height
-    }
+      Ok {
+        Bytes = stream.ToArray()
+        Width = size.Width
+        Height = size.Height
+      }
+    with ex ->
+      Error(ScreenshotError.EncodeFailed ex.Message)

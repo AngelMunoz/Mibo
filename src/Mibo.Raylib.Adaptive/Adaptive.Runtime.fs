@@ -244,22 +244,29 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
               let count = server.DrainScreenshotWaiters(shotBatch)
 
               if count > 0 then
-                let png = RaylibDiagnostics.captureScreenshotPng()
+                match RaylibDiagnostics.captureScreenshotPng() with
+                | Ok png ->
+                  profilerPath
+                  |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
-                profilerPath
-                |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
+                  server.CompleteScreenshots(
+                    {
+                      Waiters = shotBatch
+                      Png = png.Bytes
+                      Width = png.Width
+                      Height = png.Height
+                      Frame = frameCount
+                    }
+                  )
 
-                server.CompleteScreenshots(
-                  {
-                    Waiters = shotBatch
-                    Png = png.Bytes
-                    Width = png.Width
-                    Height = png.Height
-                    Frame = frameCount
-                  }
-                )
+                  shotBatch.Clear()
+                | Error error ->
+                  server.FailScreenshots(
+                    shotBatch,
+                    ScreenshotError.message error
+                  )
 
-                shotBatch.Clear()
+                  shotBatch.Clear()
               else
                 profilerPath
                 |> ValueOption.iter(RaylibDiagnostics.captureScreenshot)

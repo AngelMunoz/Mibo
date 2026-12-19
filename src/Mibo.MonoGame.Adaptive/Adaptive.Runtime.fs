@@ -363,30 +363,35 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         let captureToPath(path: string) =
           match screenshotTargetOpt with
           | ValueSome target ->
-            let png = target.CapturePng()
-            writePngFile(path, png.Bytes)
+            match target.CapturePng() with
+            | Ok png -> writePngFile(path, png.Bytes)
+            | Error _ ->
+              MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
           | ValueNone ->
             MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
 
         match serverOpt with
         | ValueSome server ->
           if shotBatch.Count > 0 then
-            let png = capturePng()
+            match capturePng() with
+            | Ok png ->
+              profilerPath
+              |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
 
-            profilerPath
-            |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
+              server.CompleteScreenshots(
+                {
+                  Waiters = shotBatch
+                  Png = png.Bytes
+                  Width = png.Width
+                  Height = png.Height
+                  Frame = frameCount
+                }
+              )
 
-            server.CompleteScreenshots(
-              {
-                Waiters = shotBatch
-                Png = png.Bytes
-                Width = png.Width
-                Height = png.Height
-                Frame = frameCount
-              }
-            )
-
-            shotBatch.Clear()
+              shotBatch.Clear()
+            | Error error ->
+              server.FailScreenshots(shotBatch, ScreenshotError.message error)
+              shotBatch.Clear()
           else
             profilerPath |> ValueOption.iter captureToPath
         | ValueNone -> profilerPath |> ValueOption.iter captureToPath

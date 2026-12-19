@@ -53,7 +53,7 @@ module RaylibDiagnostics =
       finally
         pathBuffer.Dispose())
 
-  let captureScreenshotPng() : ScreenshotPng =
+  let captureScreenshotPng() : Result<ScreenshotPng, ScreenshotError> =
     withScreenImage(fun image width height ->
       let extBuffer = AnsiBuffer(".png")
       let mutable fileSize = 0
@@ -66,16 +66,19 @@ module RaylibDiagnostics =
 
         try
           if NativePtr.toNativeInt pngPtr = 0n || fileSize <= 0 then
-            failwith "Raylib.ExportImageToMemory failed to encode PNG."
+            Error(
+              ScreenshotError.EncodeFailed
+                "Raylib.ExportImageToMemory returned no PNG data."
+            )
+          else
+            let bytes = Array.zeroCreate<byte> fileSize
+            Marshal.Copy(NativePtr.toNativeInt pngPtr, bytes, 0, fileSize)
 
-          let bytes = Array.zeroCreate<byte> fileSize
-          Marshal.Copy(NativePtr.toNativeInt pngPtr, bytes, 0, fileSize)
-
-          {
-            Bytes = bytes
-            Width = width
-            Height = height
-          }
+            Ok {
+              Bytes = bytes
+              Width = width
+              Height = height
+            }
         finally
           if NativePtr.toNativeInt pngPtr <> 0n then
             Raylib.MemFree(NativePtr.toVoidPtr pngPtr)

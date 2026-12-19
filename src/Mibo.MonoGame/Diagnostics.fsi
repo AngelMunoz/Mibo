@@ -29,7 +29,7 @@ module MonoGameDiagnostics =
     abstract EndDrawAndBlit: unit -> unit
 
     /// <summary>Reads the offscreen target and encodes PNG bytes.</summary>
-    abstract CapturePng: unit -> ScreenshotPng
+    abstract CapturePng: unit -> Result<ScreenshotPng, ScreenshotError>
 
   /// <summary>Creates an offscreen screenshot target for the device.</summary>
   module internal OffscreenScreenshot =
@@ -57,4 +57,5 @@ module MonoGameDiagnostics =
   /// The readback and the PNG encoding run on the calling thread, so expect
   /// one slow frame per capture.
   /// </remarks>
-  val captureScreenshotPng: device: GraphicsDevice -> ScreenshotPng
+  val captureScreenshotPng:
+    device: GraphicsDevice -> Result<ScreenshotPng, ScreenshotError>
