@@ -555,11 +555,14 @@ let tests(dispatcher: MainThreadGpuDispatcher<MonoGameGpuContext>) =
               renderer.Draw(ctx, (), time)
               MonoGameDiagnostics.captureScreenshot device path
 
-              let png = MonoGameDiagnostics.captureScreenshotPng device
-
-              pngBytes <- png.Bytes
-              pngWidth <- png.Width
-              pngHeight <- png.Height)
+              match MonoGameDiagnostics.captureScreenshotPng device with
+              | Ok png ->
+                pngBytes <- png.Bytes
+                pngWidth <- png.Width
+                pngHeight <- png.Height
+              | Error error ->
+                failtest
+                  $"In-memory PNG capture failed: {ScreenshotError.message error}")
 
           Expect.isTrue (File.Exists path) $"captureScreenshot wrote %s{path}."
 

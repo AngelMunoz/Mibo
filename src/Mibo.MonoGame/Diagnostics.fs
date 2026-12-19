@@ -46,12 +46,17 @@ module MonoGameDiagnostics =
     use stream = File.Create(path)
     captureScreenshotToStream(device, stream) |> ignore
 
-  let captureScreenshotPng(device: GraphicsDevice) : ScreenshotPng =
-    use stream = new MemoryStream()
-    let size = captureScreenshotToStream(device, stream)
+  let captureScreenshotPng
+    (device: GraphicsDevice)
+    : Result<ScreenshotPng, ScreenshotError> =
+    try
+      use stream = new MemoryStream()
+      let size = captureScreenshotToStream(device, stream)
 
-    {
-      Bytes = stream.ToArray()
-      Width = size.Width
-      Height = size.Height
-    }
+      Ok {
+        Bytes = stream.ToArray()
+        Width = size.Width
+        Height = size.Height
+      }
+    with ex ->
+      Error(ScreenshotError.EncodeFailed ex.Message)

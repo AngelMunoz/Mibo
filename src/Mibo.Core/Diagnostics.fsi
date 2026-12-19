@@ -186,3 +186,18 @@ type ScreenshotPng = {
   /// <summary>The frame height in pixels.</summary>
   Height: int
 }
+
+/// <summary>Reasons why screenshot capture can fail.</summary>
+[<RequireQualifiedAccess>]
+type ScreenshotError =
+  /// <summary>The frame has no positive width or height.</summary>
+  | InvalidSize
+  /// <summary>No offscreen capture target is active.</summary>
+  | NoTarget
+  /// <summary>The backend failed to encode the captured frame.</summary>
+  | EncodeFailed of detail: string
+
+/// <summary>Helpers for screenshot failures.</summary>
+module ScreenshotError =
+  /// <summary>Returns a readable message for one screenshot failure.</summary>
+  val message: error: ScreenshotError -> string
