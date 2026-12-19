@@ -154,20 +154,6 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
     let mutable frameCount = 0L
     let shotBatch = ResizeArray<ScreenshotWaiter>()
 
-    let serverQuit() =
-      serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
-
-    let writePngFile(path: string, png: byte[]) =
-      match Path.GetDirectoryName path with
-      | null
-      | "" -> ()
-      | dir -> Directory.CreateDirectory(dir) |> ignore
-
-      File.WriteAllBytes(path, png)
-
-    let profilerSnapshot() =
-      profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
-
     let drainControls() =
       match serverOpt with
       | ValueSome server ->
@@ -204,10 +190,12 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
     try
       try
         while not(
-          runner.ShouldQuit || RaylibHelpers.windowShouldClose() || serverQuit()
+          runner.ShouldQuit
+          || RaylibHelpers.windowShouldClose()
+          || AgentHost.serverQuit serverOpt
         ) do
           drainControls()
-          let quitting = runner.ShouldQuit || serverQuit()
+          let quitting = runner.ShouldQuit || AgentHost.serverQuit serverOpt
 
           if not quitting || activeStep.IsSome then
             let dt = TimeSpan.FromSeconds(float(Raylib.GetFrameTime()))
@@ -224,7 +212,8 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
             | ValueSome request ->
               let mutable remaining = request.Frames
 
-              while remaining > 0 && not(runner.ShouldQuit || serverQuit()) do
+              while remaining > 0
+                    && not(runner.ShouldQuit || AgentHost.serverQuit serverOpt) do
                 runOneStep(request.Dt, false)
                 remaining <- remaining - 1
 
@@ -270,7 +259,8 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
                 match RaylibDiagnostics.captureScreenshotPng() with
                 | Ok png ->
                   profilerPath
-                  |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
+                  |> ValueOption.iter(fun path ->
+                    AgentHost.writePngFile(path, png.Bytes))
 
                   server.CompleteScreenshots(
                     {
@@ -308,14 +298,15 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
                    Paused = paused
                    Width = ctx.WindowWidth
                    Height = ctx.WindowHeight
-                   Profiler = profilerSnapshot()
+                   Profiler = AgentHost.profilerSnapshot profilerOpt
                  }
                )
              | ValueNone -> ())
 
             match activeStep, serverOpt with
             | ValueSome request, ValueSome server ->
-              let shouldQuit = runner.ShouldQuit || serverQuit()
+              let shouldQuit =
+                runner.ShouldQuit || AgentHost.serverQuit serverOpt
 
               server.CompleteStep(
                 {

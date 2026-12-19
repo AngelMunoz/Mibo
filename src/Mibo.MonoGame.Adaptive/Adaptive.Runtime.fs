@@ -96,20 +96,6 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
       config.MinHeight |> ValueOption.defaultValue 0
     )
 
-  let serverQuit() =
-    serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
-
-  let writePngFile(path: string, png: byte[]) =
-    match Path.GetDirectoryName path with
-    | null
-    | "" -> ()
-    | dir -> Directory.CreateDirectory(dir) |> ignore
-
-    File.WriteAllBytes(path, png)
-
-  let profilerSnapshot() =
-    profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
-
   let failAgent(message: string) =
     match serverOpt with
     | ValueSome server ->
@@ -255,7 +241,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
     match target with
     | ValueSome target ->
       match target.CapturePng() with
-      | Ok png -> writePngFile(path, png.Bytes)
+      | Ok png -> AgentHost.writePngFile(path, png.Bytes)
       | Error _ ->
         MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
     | ValueNone ->
@@ -272,7 +258,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         if activeStep.IsNone then
           drainControls()
 
-        let quitting = runner.ShouldQuit || serverQuit()
+        let quitting = runner.ShouldQuit || AgentHost.serverQuit serverOpt
 
         if activeStep.IsNone || not stepReadyForDraw then
           if not quitting || activeStep.IsSome then
@@ -281,7 +267,8 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
               let dt = request.Dt
               let mutable remaining = request.Frames
 
-              while remaining > 0 && not(runner.ShouldQuit || serverQuit()) do
+              while remaining > 0
+                    && not(runner.ShouldQuit || AgentHost.serverQuit serverOpt) do
                 this.RunOneStep(runner, dt, false)
                 remaining <- remaining - 1
 
@@ -291,7 +278,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
               this.RunOneStep(runner, gameTime.ElapsedGameTime, true)
             | ValueNone -> lastStepDt <- TimeSpan.Zero
 
-        if runner.ShouldQuit || serverQuit() then
+        if runner.ShouldQuit || AgentHost.serverQuit serverOpt then
           if activeStep.IsSome then
             exitAfterDraw <- true
           else
@@ -391,7 +378,8 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
             match this.CapturePng(screenshotTargetOpt) with
             | Ok png ->
               profilerPath
-              |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
+              |> ValueOption.iter(fun path ->
+                AgentHost.writePngFile(path, png.Bytes))
 
               server.CompleteScreenshots(
                 {
@@ -425,14 +413,14 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
                Paused = paused
                Width = ctx.WindowWidth
                Height = ctx.WindowHeight
-               Profiler = profilerSnapshot()
+               Profiler = AgentHost.profilerSnapshot profilerOpt
              }
            )
          | ValueNone -> ())
 
         match activeStep, serverOpt with
         | ValueSome request, ValueSome server ->
-          let shouldQuit = runner.ShouldQuit || serverQuit()
+          let shouldQuit = runner.ShouldQuit || AgentHost.serverQuit serverOpt
 
           server.CompleteStep(
             {
@@ -449,7 +437,9 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
           stepReadyForDraw <- false
         | _ -> ()
 
-        if exitAfterDraw || runner.ShouldQuit || serverQuit() then
+        if
+          exitAfterDraw || runner.ShouldQuit || AgentHost.serverQuit serverOpt
+        then
           exitAfterDraw <- false
           this.Exit()
       | _ -> ()

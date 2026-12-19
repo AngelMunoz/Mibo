@@ -284,3 +284,12 @@ type internal AgentServer =
   /// <summary>Stops the server, fails pending waiters, and logs Stopped. Idempotent.</summary>
   member Dispose: unit -> unit
   interface IDisposable
+
+/// <summary>Shared helpers for agent-enabled hosts.</summary>
+module internal AgentHost =
+  /// <summary>Returns whether the agent server has requested shutdown.</summary>
+  val serverQuit: serverOpt: AgentServer voption -> bool
+  /// <summary>Returns the latest profiler snapshot, if a profiler is installed.</summary>
+  val profilerSnapshot: profilerOpt: FrameProfiler voption -> FrameStats voption
+  /// <summary>Writes PNG bytes and creates the parent directory when needed.</summary>
+  val writePngFile: path: string * png: byte[] -> unit

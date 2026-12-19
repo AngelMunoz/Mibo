@@ -104,20 +104,6 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       config.MinHeight |> ValueOption.defaultValue 0
     )
 
-  let serverQuit() =
-    serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
-
-  let writePngFile(path: string, png: byte[]) =
-    match Path.GetDirectoryName path with
-    | null
-    | "" -> ()
-    | dir -> Directory.CreateDirectory(dir) |> ignore
-
-    File.WriteAllBytes(path, png)
-
-  let profilerSnapshot() =
-    profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
-
   let failAgent(message: string) =
     match serverOpt with
     | ValueSome server ->
@@ -277,7 +263,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
     match target with
     | ValueSome target ->
       match target.CapturePng() with
-      | Ok png -> writePngFile(path, png.Bytes)
+      | Ok png -> AgentHost.writePngFile(path, png.Bytes)
       | Error _ ->
         MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
     | ValueNone ->
@@ -299,7 +285,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         if activeStep.IsNone then
           drainControls()
 
-        let quitting = loop.ShouldQuit || serverQuit()
+        let quitting = loop.ShouldQuit || AgentHost.serverQuit serverOpt
 
         if activeStep.IsNone || not stepReadyForDraw then
           if not quitting || activeStep.IsSome then
@@ -308,7 +294,8 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
               let dt = request.Dt
               let mutable remaining = request.Frames
 
-              while remaining > 0 && not(loop.ShouldQuit || serverQuit()) do
+              while remaining > 0
+                    && not(loop.ShouldQuit || AgentHost.serverQuit serverOpt) do
                 this.RunOneStep(gameTime, dt, false)
                 remaining <- remaining - 1
 
@@ -338,7 +325,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
            | ValueSome profiler -> profiler.EndUpdate()
            | ValueNone -> ())
 
-        if loop.ShouldQuit || serverQuit() then
+        if loop.ShouldQuit || AgentHost.serverQuit serverOpt then
           if activeStep.IsSome then
             exitAfterDraw <- true
           else
@@ -435,7 +422,8 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
             match this.CapturePng(screenshotTargetOpt) with
             | Ok png ->
               profilerPath
-              |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
+              |> ValueOption.iter(fun path ->
+                AgentHost.writePngFile(path, png.Bytes))
 
               server.CompleteScreenshots(
                 {
@@ -469,14 +457,14 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
                Paused = paused
                Width = ctx.WindowWidth
                Height = ctx.WindowHeight
-               Profiler = profilerSnapshot()
+               Profiler = AgentHost.profilerSnapshot profilerOpt
              }
            )
          | ValueNone -> ())
 
         match activeStep, serverOpt with
         | ValueSome request, ValueSome server ->
-          let shouldQuit = loop.ShouldQuit || serverQuit()
+          let shouldQuit = loop.ShouldQuit || AgentHost.serverQuit serverOpt
 
           server.CompleteStep(
             {
@@ -493,7 +481,9 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
           stepReadyForDraw <- false
         | _ -> ()
 
-        if exitAfterDraw || serverQuit() || loop.ShouldQuit then
+        if
+          exitAfterDraw || AgentHost.serverQuit serverOpt || loop.ShouldQuit
+        then
           exitAfterDraw <- false
           this.Exit()
       | ValueNone -> ()

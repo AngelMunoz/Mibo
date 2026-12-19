@@ -4429,3 +4429,18 @@ type internal AgentServer(args: AgentServerArgs) =
 
   interface IDisposable with
     member this.Dispose() = this.Dispose()
+
+module internal AgentHost =
+  let serverQuit(serverOpt: AgentServer voption) =
+    serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
+
+  let profilerSnapshot(profilerOpt: FrameProfiler voption) =
+    profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
+
+  let writePngFile(path: string, png: byte[]) =
+    match Path.GetDirectoryName path with
+    | null
+    | "" -> ()
+    | dir -> Directory.CreateDirectory(dir) |> ignore
+
+    File.WriteAllBytes(path, png)

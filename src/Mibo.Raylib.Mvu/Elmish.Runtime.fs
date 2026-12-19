@@ -146,20 +146,6 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     let mutable simTotalTime = TimeSpan.Zero
     let shotBatch = ResizeArray<ScreenshotWaiter>()
 
-    let serverQuit() =
-      serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
-
-    let writePngFile(path: string, png: byte[]) =
-      match Path.GetDirectoryName path with
-      | null
-      | "" -> ()
-      | dir -> Directory.CreateDirectory(dir) |> ignore
-
-      File.WriteAllBytes(path, png)
-
-    let profilerSnapshot() =
-      profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
-
     let drainControls() =
       match serverOpt with
       | ValueSome server ->
@@ -210,10 +196,12 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     try
       try
         while not(
-          loop.ShouldQuit || RaylibHelpers.windowShouldClose() || serverQuit()
+          loop.ShouldQuit
+          || RaylibHelpers.windowShouldClose()
+          || AgentHost.serverQuit serverOpt
         ) do
           drainControls()
-          let quitting = loop.ShouldQuit || serverQuit()
+          let quitting = loop.ShouldQuit || AgentHost.serverQuit serverOpt
 
           if not quitting || activeStep.IsSome then
             (match profilerOpt with
@@ -234,7 +222,8 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
             | ValueSome request ->
               let mutable remaining = request.Frames
 
-              while remaining > 0 && not(loop.ShouldQuit || serverQuit()) do
+              while remaining > 0
+                    && not(loop.ShouldQuit || AgentHost.serverQuit serverOpt) do
                 runOneStep(request.Dt, false)
                 remaining <- remaining - 1
 
@@ -287,7 +276,8 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
                 match RaylibDiagnostics.captureScreenshotPng() with
                 | Ok png ->
                   profilerPath
-                  |> ValueOption.iter(fun path -> writePngFile(path, png.Bytes))
+                  |> ValueOption.iter(fun path ->
+                    AgentHost.writePngFile(path, png.Bytes))
 
                   server.CompleteScreenshots(
                     {
@@ -325,14 +315,14 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
                    Paused = paused
                    Width = ctx.WindowWidth
                    Height = ctx.WindowHeight
-                   Profiler = profilerSnapshot()
+                   Profiler = AgentHost.profilerSnapshot profilerOpt
                  }
                )
              | ValueNone -> ())
 
             match activeStep, serverOpt with
             | ValueSome request, ValueSome server ->
-              let shouldQuit = loop.ShouldQuit || serverQuit()
+              let shouldQuit = loop.ShouldQuit || AgentHost.serverQuit serverOpt
 
               server.CompleteStep(
                 {
