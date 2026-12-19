@@ -112,23 +112,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       AgentHost.Message = message
     }
 
-  let agentControls: AgentHost.AgentHostControls voption =
-    serverOpt
-    |> ValueOption.map(fun server -> {
-      AgentHost.ActiveServer = server
-      AgentHost.Pause = fun () -> paused <- true
-      AgentHost.Resume = fun () -> paused <- false
-      AgentHost.BeginStep =
-        fun request ->
-          if activeStep.IsNone then
-            paused <- true
-            stepsExecuted <- 0
-            drawElapsed <- TimeSpan.Zero
-            activeStep <- ValueSome request
-            true
-          else
-            false
-    })
+  let mutable agentControls: AgentHost.AgentHostControls voption = ValueNone
 
   let drainControls() =
     agentControls |> ValueOption.iter AgentHost.drainControls
@@ -208,6 +192,24 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
           )
 
         serverOpt <- ValueSome server
+
+        agentControls <-
+          ValueSome {
+            AgentHost.ActiveServer = server
+            AgentHost.Pause = fun () -> paused <- true
+            AgentHost.Resume = fun () -> paused <- false
+            AgentHost.BeginStep =
+              fun request ->
+                if activeStep.IsNone then
+                  paused <- true
+                  stepsExecuted <- 0
+                  drawElapsed <- TimeSpan.Zero
+                  activeStep <- ValueSome request
+                  true
+                else
+                  false
+          }
+
         server.StartListening()
       | ValueNone -> ()
     with ex ->
@@ -261,7 +263,11 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
     | ValueSome target ->
       match target.CapturePng() with
       | Ok png -> AgentHost.writePngFile(path, png.Bytes)
-      | Error _ ->
+      | Error error ->
+        AgentHost.consoleLog
+          AgentLogLevel.Warning
+          $"Offscreen screenshot capture failed, falling back to back buffer: {ScreenshotError.message error}"
+
         MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
     | ValueNone ->
       MonoGameDiagnostics.captureScreenshot this.GraphicsDevice path
@@ -383,35 +389,49 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
 
             match target.BeginDraw() with
             | Ok() -> ValueSome target
-            | Error _ -> ValueNone
+            | Error error ->
+              AgentHost.consoleLog
+                AgentLogLevel.Warning
+                $"Offscreen screenshot begin failed, falling back to back buffer: {ScreenshotError.message error}"
+
+              ValueNone
           else
             ValueNone
 
-        (match profilerOpt with
-         | ValueSome profiler -> profiler.BeginDraw()
-         | ValueNone -> ())
+        let mutable drawCompleted = false
 
-        for i = 0 to renderers.Count - 1 do
-          renderers[i].Draw(ctx, loop.Model, drawTime)
+        try
+          (match profilerOpt with
+           | ValueSome profiler -> profiler.BeginDraw()
+           | ValueNone -> ())
 
-        (match profilerOpt with
-         | ValueSome profiler -> profiler.EndDraw()
-         | ValueNone -> ())
+          for i = 0 to renderers.Count - 1 do
+            renderers[i].Draw(ctx, loop.Model, drawTime)
 
-        (match profilerOpt with
-         | ValueSome profiler when profiler.Enabled ->
-           let metrics = this.GraphicsDevice.Metrics
+          (match profilerOpt with
+           | ValueSome profiler -> profiler.EndDraw()
+           | ValueNone -> ())
 
-           profiler.PublishGpuMetrics(
-             metrics.DrawCount,
-             metrics.PrimitiveCount,
-             metrics.TextureCount
-           )
-         | _ -> ())
+          (match profilerOpt with
+           | ValueSome profiler when profiler.Enabled ->
+             let metrics = this.GraphicsDevice.Metrics
 
-        match screenshotTargetOpt with
-        | ValueSome target -> target.EndDrawAndBlit()
-        | ValueNone -> ()
+             profiler.PublishGpuMetrics(
+               metrics.DrawCount,
+               metrics.PrimitiveCount,
+               metrics.TextureCount
+             )
+           | _ -> ())
+
+          drawCompleted <- true
+        finally
+          match screenshotTargetOpt with
+          | ValueSome target ->
+            if drawCompleted then
+              target.EndDrawAndBlit()
+            else
+              target.RestoreTarget()
+          | ValueNone -> ()
 
         match serverOpt with
         | ValueSome server ->
@@ -502,6 +522,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
       | ValueNone -> ()
 
       serverOpt <- ValueNone
+      agentControls <- ValueNone
 
       overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
       overlayOpt <- ValueNone

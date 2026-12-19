@@ -28,6 +28,9 @@ module MonoGameDiagnostics =
     /// <summary>Binds the back buffer and blits the offscreen target to it.</summary>
     abstract EndDrawAndBlit: unit -> unit
 
+    /// <summary>Restores the previous render target without blitting.</summary>
+    abstract RestoreTarget: unit -> unit
+
     /// <summary>Reads the offscreen target and encodes PNG bytes.</summary>
     abstract CapturePng: unit -> Result<ScreenshotPng, ScreenshotError>
 

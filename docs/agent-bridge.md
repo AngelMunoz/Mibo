@@ -114,7 +114,7 @@ Names ignore case. The valid key names are the `KeyCode` case names, digit alias
 
 Paths must be simple relative paths ending in `.png`. The server rejects traversal, absolute paths, drive and UNC paths, alternate data streams, trailing dots or spaces, reserved device names, and reparse points. File writes run off the game thread.
 
-The profiler screenshot request and agent screenshot requests share one capture. A screenshot request also works when no profiler is registered.
+The profiler screenshot request and agent screenshot requests share one capture. When both fire on the same frame, the profiler file write still runs synchronously on the game thread. A screenshot request also works when no profiler is registered.
 
 `async=1` is available for steps and for screenshots with `?path=`. It returns 202 and publishes a completion event on `/events`. Events are best effort. Use the default synchronous calls when the caller must receive the result.
 
@@ -142,4 +142,4 @@ The bridge has no AOT publish gate. Its JSON handling is manual and reflection-f
 
 MonoGame MVU hosts take `MonoGameProgram`; apply `withAgent` before `MonoGameProgram.ofProgram`. MonoGame Adaptive hosts take `AdaptiveMonoGameProgram`; apply `withAgent` before `AdaptiveMonoGameProgram.ofProgram`.
 
-The bridge does not hide MonoGame windows. `--agent-hidden` applies to Raylib only. A paused MonoGame frame still calls `SyncBackBuffer`; screenshots are captured before Present.
+The bridge does not hide MonoGame windows. `--agent-hidden` (and `GameConfig.withHidden` / `GameConfig.Hidden`) applies to Raylib only; MonoGame ignores `Hidden`. A paused MonoGame frame still calls `SyncBackBuffer`; screenshots are captured before Present.

@@ -145,6 +145,8 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
       Raylib.CloseWindow()
       reraise()
 
+    let agentClock = startupOpt.IsSome
+
     let mutable paused =
       match startupOpt with
       | ValueSome startup -> startup.Options.StartPaused
@@ -183,7 +185,10 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
         audio.Tick(float32 elapsed.TotalSeconds)
 
       runner.Step(elapsed) |> ignore
-      frameCount <- frameCount + 1L
+
+      if agentClock then
+        frameCount <- frameCount + 1L
+
       lastStepDt <- elapsed
       stepsExecuted <- stepsExecuted + 1
 

@@ -255,7 +255,7 @@ module internal AgentStartup =
   let resolveActive
     (args: string[], getEnv: string -> string option, config: AgentConfig)
     : Result<AgentStartup voption, AgentStartupError> =
-    let boolOption (flag: string) (envName: string) (fallback: bool) =
+    let boolOption(flag: string, envName: string, fallback: bool) =
       match boolFromArgs(args, flag) with
       | Some value -> value
       | None ->
@@ -267,15 +267,20 @@ module internal AgentStartup =
       let! port = choosePort(args, getEnv, config.Options.Port)
 
       let paused =
-        boolOption
-          "--agent-paused"
-          "MIBO_AGENT_PAUSED"
+        boolOption(
+          "--agent-paused",
+          "MIBO_AGENT_PAUSED",
           config.Options.StartPaused
+        )
 
       let verbose =
-        boolOption "--agent-verbose" "MIBO_AGENT_VERBOSE" config.Options.Verbose
+        boolOption(
+          "--agent-verbose",
+          "MIBO_AGENT_VERBOSE",
+          config.Options.Verbose
+        )
 
-      let hidden = boolOption "--agent-hidden" "MIBO_AGENT_HIDDEN" false
+      let hidden = boolOption("--agent-hidden", "MIBO_AGENT_HIDDEN", false)
 
       let options = {
         config.Options with

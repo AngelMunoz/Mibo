@@ -66,11 +66,13 @@ module MonoGameDiagnostics =
     inherit IDisposable
     abstract BeginDraw: unit -> Result<unit, ScreenshotError>
     abstract EndDrawAndBlit: unit -> unit
+    abstract RestoreTarget: unit -> unit
     abstract CapturePng: unit -> Result<ScreenshotPng, ScreenshotError>
 
   type OffscreenScreenshotState = {
     Device: GraphicsDevice
     mutable Target: RenderTarget2D voption
+    mutable PreviousTarget: RenderTarget2D voption
     mutable Batch: SpriteBatch voption
     mutable Width: int
     mutable Height: int
@@ -130,15 +132,23 @@ module MonoGameDiagnostics =
 
         match state.Target with
         | ValueSome value ->
+          state.PreviousTarget <- activeTarget
           activeTarget <- ValueSome value
           state.Device.SetRenderTarget(value)
         | ValueNone -> ()
 
         Ok()
 
+    let restoreTarget(state: OffscreenScreenshotState) =
+      activeTarget <- state.PreviousTarget
+      state.PreviousTarget <- ValueNone
+
+      match activeTarget with
+      | ValueSome target -> state.Device.SetRenderTarget(target)
+      | ValueNone -> state.Device.SetRenderTarget(null)
+
     let endDrawAndBlit(state: OffscreenScreenshotState) =
-      activeTarget <- ValueNone
-      state.Device.SetRenderTarget(null)
+      restoreTarget state
 
       match state.Target, state.Batch with
       | ValueSome value, ValueSome spriteBatch ->
@@ -179,7 +189,8 @@ module MonoGameDiagnostics =
           Error(ScreenshotError.EncodeFailed ex.Message)
 
     let dispose(state: OffscreenScreenshotState) =
-      activeTarget <- ValueNone
+      activeTarget <- state.PreviousTarget
+      state.PreviousTarget <- ValueNone
       disposeTarget state
 
       match state.Batch with
@@ -192,6 +203,7 @@ module MonoGameDiagnostics =
       let state: OffscreenScreenshotState = {
         Device = device
         Target = ValueNone
+        PreviousTarget = ValueNone
         Batch = ValueNone
         Width = 0
         Height = 0
@@ -201,6 +213,7 @@ module MonoGameDiagnostics =
         new OffscreenScreenshot with
           member _.BeginDraw() = beginDraw state
           member _.EndDrawAndBlit() = endDrawAndBlit state
+          member _.RestoreTarget() = restoreTarget state
           member _.CapturePng() = capturePng state
           member _.Dispose() = dispose state
       }

@@ -6,10 +6,12 @@ open System.IO
 open System.Net
 open System.Net.Sockets
 open System.Text
+open System.Text.Json
 open System.Threading
 open System.Threading.Tasks
 open Expecto
 open Mibo.Elmish
+open Mibo.Input
 
 let request(port: int, requestText: string) =
   use client = new TcpClient()
@@ -48,6 +50,39 @@ let postRequest(port: int, path: string) =
 
 let postAuthorizedRequest(port: int, path: string, token: string) =
   $"POST {path} HTTP/1.1\r\n{hostHeader port}\r\nAuthorization: Bearer {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+let postJsonRequest
+  (port: int, path: string, token: string, body: string)
+  : string =
+  let byteCount = Encoding.UTF8.GetByteCount body
+
+  $"POST {path} HTTP/1.1\r\n{hostHeader port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {byteCount}\r\nConnection: close\r\n\r\n{body}"
+
+let deleteDriverRequest(port: int, token: string, driverToken: string) =
+  $"DELETE /driver HTTP/1.1\r\n{hostHeader port}\r\nAuthorization: Bearer {token}\r\nX-Driver-Token: {driverToken}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+let createEmptyInput() : IInput =
+  let keyboard = Event<KeyboardDelta>()
+  let mouse = Event<MouseDelta>()
+  let touch = Event<TouchDelta>()
+  let gamepad = Event<GamepadDelta>()
+  let connection = Event<GamepadConnection>()
+  let gesture = Event<GestureDelta>()
+
+  {
+    new IInput with
+      member _.Poll() = ()
+      member _.SetMouseCapture _ = ()
+      member _.IsKeyDown _ = false
+      member _.IsMouseButtonDown _ = false
+      member _.IsGamepadButtonDown(_, _) = false
+      member _.KeyboardDelta = keyboard.Publish
+      member _.MouseDelta = mouse.Publish
+      member _.TouchDelta = touch.Publish
+      member _.GamepadDelta = gamepad.Publish
+      member _.GamepadConnection = connection.Publish
+      member _.GestureDelta = gesture.Publish
+  }
 
 [<Tests>]
 let agentOptionsTests =
@@ -366,4 +401,294 @@ let agentServerUseCaseTests =
       finally
         Environment.SetEnvironmentVariable("MIBO_AGENT", savedAgent)
         Environment.SetEnvironmentVariable("MIBO_AGENT_PORT", savedPort)
+
+    testCase
+      "POST /input validates batches, enforces queue capacity, and updates held state"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            MaxPendingInputs = 1
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use overlay = InputOverlay.create(createEmptyInput(), 1)
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueSome overlay
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let invalid =
+        request(
+          server.Port,
+          postJsonRequest(
+            server.Port,
+            "/input",
+            server.Token,
+            """{"type":"key_down","key":"NotARealKey"}"""
+          )
+        )
+
+      let invalidStatus, _, _ = splitResponse invalid
+
+      Expect.equal
+        invalidStatus
+        "HTTP/1.1 400 Bad Request"
+        "Invalid key must 400"
+
+      let accepted =
+        request(
+          server.Port,
+          postJsonRequest(
+            server.Port,
+            "/input",
+            server.Token,
+            """{"type":"key_down","key":"Right"}"""
+          )
+        )
+
+      let acceptedStatus, _, _ = splitResponse accepted
+
+      Expect.equal
+        acceptedStatus
+        "HTTP/1.1 202 Accepted"
+        "Valid input must be queued"
+
+      let overflow =
+        request(
+          server.Port,
+          postJsonRequest(
+            server.Port,
+            "/input",
+            server.Token,
+            """{"type":"key_down","key":"Left"}"""
+          )
+        )
+
+      let overflowStatus, _, _ = splitResponse overflow
+
+      Expect.equal
+        overflowStatus
+        "HTTP/1.1 429 Too Many Requests"
+        "Full queue must reject with 429"
+
+      overlay.Poll()
+
+      Expect.isTrue
+        (overlay.IsKeyDown KeyCode.Right)
+        "Queued key_down must appear held after Poll"
+
+    testCase
+      "POST /pause, /resume, and /step deliver control messages and step results"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueNone
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let pauseStatus, _, _ =
+        request(
+          server.Port,
+          postAuthorizedRequest(server.Port, "/pause", server.Token)
+        )
+        |> splitResponse
+
+      let resumeStatus, _, _ =
+        request(
+          server.Port,
+          postAuthorizedRequest(server.Port, "/resume", server.Token)
+        )
+        |> splitResponse
+
+      Expect.equal pauseStatus "HTTP/1.1 202 Accepted" "pause must accept"
+      Expect.equal resumeStatus "HTTP/1.1 202 Accepted" "resume must accept"
+
+      match server.TryDequeueControl() with
+      | ValueSome AgentControlMsg.Pause -> ()
+      | other -> failtest $"Expected Pause, got {other}"
+
+      match server.TryDequeueControl() with
+      | ValueSome AgentControlMsg.Resume -> ()
+      | other -> failtest $"Expected Resume, got {other}"
+
+      let stepTask =
+        Task.Run(fun () ->
+          request(
+            server.Port,
+            postAuthorizedRequest(
+              server.Port,
+              "/step?frames=2&dt=0.016",
+              server.Token
+            )
+          ))
+
+      let mutable stepReq = ValueNone
+      let watch = Stopwatch.StartNew()
+
+      while stepReq.IsNone && watch.ElapsedMilliseconds < 2000L do
+        match server.TryDequeueControl() with
+        | ValueSome(AgentControlMsg.Step req) -> stepReq <- ValueSome req
+        | _ -> Thread.Sleep 10
+
+      match stepReq with
+      | ValueNone -> failtest "POST /step did not enqueue a step request"
+      | ValueSome req ->
+        server.CompleteStep {
+          Request = req
+          Frame = 2L
+          StepsExecuted = 2
+          ShouldQuit = false
+          TotalTime = TimeSpan.FromMilliseconds 32.0
+          Paused = true
+        }
+
+        Expect.isTrue (stepTask.Wait 2000) "step response must complete"
+        let stepStatus, _, stepBody = splitResponse stepTask.Result
+        Expect.equal stepStatus "HTTP/1.1 200 OK" "step must succeed"
+
+        Expect.stringContains
+          stepBody
+          "\"stepsExecuted\":2"
+          "step response must report executed frames"
+
+    testCase "Driver lease blocks competing writers until released"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueNone
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let claimStatus, _, claimBody =
+        request(
+          server.Port,
+          postAuthorizedRequest(server.Port, "/driver", server.Token)
+        )
+        |> splitResponse
+
+      Expect.equal claimStatus "HTTP/1.1 200 OK" "driver claim must succeed"
+      use doc = JsonDocument.Parse claimBody
+      let driverToken = doc.RootElement.GetProperty("driverToken").GetString()
+
+      let blockedStatus, _, blockedBody =
+        request(
+          server.Port,
+          postAuthorizedRequest(server.Port, "/pause", server.Token)
+        )
+        |> splitResponse
+
+      Expect.equal
+        blockedStatus
+        "HTTP/1.1 409 Conflict"
+        "competing writer must get 409"
+
+      Expect.stringContains
+        blockedBody
+        "driver_locked"
+        "competing writer must report driver_locked"
+
+      let releaseStatus, _, _ =
+        request(
+          server.Port,
+          deleteDriverRequest(server.Port, server.Token, driverToken)
+        )
+        |> splitResponse
+
+      Expect.equal releaseStatus "HTTP/1.1 200 OK" "driver release must succeed"
+
+      let afterStatus, _, _ =
+        request(
+          server.Port,
+          postAuthorizedRequest(server.Port, "/pause", server.Token)
+        )
+        |> splitResponse
+
+      Expect.equal
+        afterStatus
+        "HTTP/1.1 202 Accepted"
+        "writes must succeed after lease release"
+
+    testCase "GET /screenshot returns an HTTP error when capture fails"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueNone
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let shotTask =
+        Task.Run(fun () ->
+          request(
+            server.Port,
+            getRequest(server.Port, "/screenshot", true, server.Token)
+          ))
+
+      let batch = ResizeArray<ScreenshotWaiter>()
+      let watch = Stopwatch.StartNew()
+
+      while batch.Count = 0 && watch.ElapsedMilliseconds < 2000L do
+        server.DrainScreenshotWaiters batch |> ignore
+
+        if batch.Count = 0 then
+          Thread.Sleep 10
+
+      Expect.isGreaterThan batch.Count 0 "GET /screenshot must enqueue a waiter"
+      server.FailScreenshots(batch, "capture_failed")
+      Expect.isTrue (shotTask.Wait 2000) "screenshot response must complete"
+      let shotStatus, _, shotBody = splitResponse shotTask.Result
+
+      Expect.equal
+        shotStatus
+        "HTTP/1.1 500 Internal Server Error"
+        "failed screenshot must return 500"
+
+      Expect.stringContains
+        shotBody
+        "screenshot_failed"
+        "error response must report screenshot_failed"
   ]
