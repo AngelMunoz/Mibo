@@ -5,6 +5,7 @@ open Microsoft.Xna.Framework
 open Microsoft.Xna.Framework.Graphics
 open Mibo.Elmish
 open Mibo.Elmish.Graphics2D.Lighting
+open Mibo.Diagnostics
 
 /// <summary>Configuration for the <see cref="T:Mibo.Elmish.Graphics2D.Renderer2D`1"/></summary>
 [<Struct>]
@@ -40,55 +41,58 @@ module Renderer2DConfig =
 
 module private PostProcessDrain =
 
+  type PostProcessDrainArgs = {
+    Context: GameContext
+    Device: GraphicsDevice
+    SceneTarget: RenderTarget2D
+    DefaultTarget: RenderTarget2D voption
+    Lights: Lighting.LightContext2D voption
+    Camera: Camera2D voption
+    Pool: IRenderTargetPool
+    Quad: Mibo.Elmish.Graphics3D.FullScreenQuad
+    Actions: ResizeArray<PostProcessContext2D -> unit>
+    FrameTime: float32
+  }
+
   /// <summary>
   /// Runs each post-process action in order, ping-ponging the scene texture through
   /// pooled render targets. Each action receives the current source as a
   /// <see cref="T:Mibo.Elmish.Graphics2D.PostProcessContext2D"/> and owns its effect +
   /// fullscreen-quad draw. The last action draws to the back-buffer.
   /// </summary>
-  let apply
-    (ctx: GameContext)
-    (gd: GraphicsDevice)
-    (sceneTarget: RenderTarget2D)
-    (lights: Lighting.LightContext2D voption)
-    (camera: Camera2D voption)
-    (rtPool: IRenderTargetPool)
-    (quad: Mibo.Elmish.Graphics3D.FullScreenQuad)
-    (actions: ResizeArray<PostProcessContext2D -> unit>)
-    (frameTime: float32)
-    =
-    let mutable src: RenderTarget2D = sceneTarget
-    let w = ctx.WindowWidth
-    let h = ctx.WindowHeight
+  let apply(args: PostProcessDrainArgs) =
+    let mutable src: RenderTarget2D = args.SceneTarget
+    let w = args.Context.WindowWidth
+    let h = args.Context.WindowHeight
 
-    for i = 0 to actions.Count - 1 do
-      let isLast = i = actions.Count - 1
+    for i = 0 to args.Actions.Count - 1 do
+      let isLast = i = args.Actions.Count - 1
 
       let dst: RenderTarget2D voption =
         if isLast then
-          ValueNone
+          args.DefaultTarget
         else
-          ValueSome(rtPool.Acquire(w, h))
+          ValueSome(args.Pool.Acquire(w, h))
 
       match dst with
       | ValueSome target ->
-        gd.SetRenderTarget(target)
-        gd.Clear(ClearOptions.Target, Color.Black, 0.0f, 0)
-      | ValueNone -> gd.SetRenderTarget(null)
+        args.Device.SetRenderTarget(target)
+        args.Device.Clear(ClearOptions.Target, Color.Black, 0.0f, 0)
+      | ValueNone -> args.Device.SetRenderTarget(null)
 
       let ppCtx: PostProcessContext2D = {
         Source = src
         Width = w
         Height = h
-        Time = frameTime
-        Device = gd
-        Quad = quad
-        Lights = lights
-        Camera = camera
-        Context = ctx
+        Time = args.FrameTime
+        Device = args.Device
+        Quad = args.Quad
+        Lights = args.Lights
+        Camera = args.Camera
+        Context = args.Context
       }
 
-      actions[i] ppCtx
+      args.Actions[i] ppCtx
 
       match dst with
       | ValueSome target -> src <- target
@@ -830,11 +834,16 @@ module private CommandHandlers =
     pushFrame res &state
     state.Camera <- ValueNone
     state.Shader <- ValueNone
-    gd.SetRenderTarget(null)
 
-    match state.RenderTarget with
-    | ValueSome _ -> state.HasRenderTarget <- false
-    | ValueNone -> ()
+    match MonoGameDiagnostics.currentOffscreenTarget() with
+    | ValueSome target ->
+      state.HasRenderTarget <- true
+      state.RenderTarget <- ValueSome target
+      gd.SetRenderTarget(target)
+    | ValueNone ->
+      state.HasRenderTarget <- false
+      state.RenderTarget <- ValueNone
+      gd.SetRenderTarget(null)
 
     try
       action()
@@ -2130,6 +2139,8 @@ type Renderer2D<'Model>
 
       pb.Begin(initialMatrix)
 
+      let initialTarget = MonoGameDiagnostics.currentOffscreenTarget()
+
       let mutable state: CommandHandlers.RendererState = {
         Camera = _camera
         Viewport = gd.Viewport
@@ -2139,8 +2150,8 @@ type Renderer2D<'Model>
         Blend = BlendMode.NonPremultiplied
         Sampler = SamplerState.LinearClamp
         Shader = ValueNone
-        HasRenderTarget = false
-        RenderTarget = ValueNone
+        HasRenderTarget = initialTarget.IsSome
+        RenderTarget = initialTarget
         LastBatchKind = 0
         WindowWidth = _windowWidth
         WindowHeight = _windowHeight
@@ -2241,7 +2252,10 @@ type Renderer2D<'Model>
           sb.End()
           pb.End()
           sceneDone <- true
-          gd.SetRenderTarget(null)
+
+          match initialTarget with
+          | ValueSome target -> gd.SetRenderTarget(target)
+          | ValueNone -> gd.SetRenderTarget(null)
 
           let quad =
             match _fullScreenQuad with
@@ -2251,16 +2265,18 @@ type Renderer2D<'Model>
               _fullScreenQuad <- ValueSome q
               q
 
-          PostProcessDrain.apply
-            ctx
-            gd
-            sceneRT
-            lightCtx
-            state.Camera
-            pool
-            quad
-            ppActions
-            (float32 gameTime.TotalTime.TotalSeconds)
+          PostProcessDrain.apply {
+            Context = ctx
+            Device = gd
+            SceneTarget = sceneRT
+            DefaultTarget = initialTarget
+            Lights = lightCtx
+            Camera = state.Camera
+            Pool = pool
+            Quad = quad
+            Actions = ppActions
+            FrameTime = float32 gameTime.TotalTime.TotalSeconds
+          }
         finally
           // If execute threw before the batches were ended, close them so the
           // renderer stays usable next frame (Begin guards against re-entrancy).
@@ -2275,8 +2291,11 @@ type Renderer2D<'Model>
             sb.End()
             pb.End()
 
-          // Always return to the back-buffer and release pooled targets.
-          gd.SetRenderTarget(null)
+          // Restore the caller's target and release pooled targets.
+          match initialTarget with
+          | ValueSome target -> gd.SetRenderTarget(target)
+          | ValueNone -> gd.SetRenderTarget(null)
+
           pool.ReleaseAll()
 
       _camera <- state.Camera

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Core, Mvu, Adaptive, Raylib, MonoGame:** an opt-in localhost HTTP/SSE agent bridge. `Program.withAgent` and `AdaptiveProgram.withAgent` enable it with `--agent` or `MIBO_AGENT=1`. Agents can send keyboard, mouse, and gamepad input, pause, step, resume, quit, read stats, stream events, and request PNG screenshots. `withAgentOptions` takes explicit `AgentOptions`. The bridge binds loopback only and requires a valid Host and no Origin. Every route except `GET /llms.txt` requires a per-run token; `GET /llms.txt` is unauthenticated static guidance and contains no token or host state. Invalid startup input goes to a host-supplied log callback and leaves the bridge inactive. Custom `AgentOptions.Log` sinks must be thread-safe.
+- **Core, Raylib, MonoGame:** `captureScreenshotPng` returns the frames as PNG bytes for in-memory agent and tooling captures. Raylib and MonoGame also gain `GameConfig.Hidden` and `withHidden`; Raylib honors it at window creation.
+- **MonoGame Vulkan:** agent and profiler screenshots use an offscreen render target with a depth buffer and a full-screen blit. This path avoids the Vulkan back-buffer readback that stalls the frame. `Renderer2D` and the 3D forward pipeline keep the target across camera, shadow, immediate, and post-process passes. DesktopGL and DX12 keep their existing capture path.
+
 ### Changed
 
 - **Core, Mvu, Adaptive, Raylib, MonoGame — Breaking:** every library package now targets `net10.0` only; the `net8.0` target is removed. Consumers must move to `net10.0` and use `FSharp.Core` 10.0.100 or newer.

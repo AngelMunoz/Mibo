@@ -30,6 +30,7 @@ type GameConfig = {
   Resizable: bool
   /// Window presentation mode at startup. Default: <c>Windowed</c>.
   WindowMode: WindowMode
+  Hidden: bool
 }
 
 module GameConfig =
@@ -42,6 +43,7 @@ module GameConfig =
     MinHeight = ValueNone
     Resizable = false
     WindowMode = Windowed
+    Hidden = false
   }
 
   let withWidth width config = { config with Width = width }
@@ -73,3 +75,5 @@ module GameConfig =
   /// Set the window presentation mode at startup (windowed, borderless
   /// fullscreen, or exclusive fullscreen).
   let withWindowMode mode config = { config with WindowMode = mode }
+
+  let withHidden config = { config with Hidden = true }

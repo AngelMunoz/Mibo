@@ -154,6 +154,22 @@ module Program =
       Program<'Model, 'Msg>
 
   /// <summary>
+  /// Enables the optional localhost agent bridge when <c>--agent</c> or
+  /// <c>MIBO_AGENT=1</c> is present.
+  /// </summary>
+  /// <remarks>
+  /// Without the flag or environment variable the host opens no socket. The
+  /// caller controls Release builds by placing this call under <c>#if DEBUG</c>.
+  /// </remarks>
+  val withAgent: program: Program<'Model, 'Msg> -> Program<'Model, 'Msg>
+
+  /// <summary>Enables the optional localhost agent bridge with explicit options.</summary>
+  val withAgentOptions:
+    options: AgentOptions ->
+    program: Program<'Model, 'Msg> ->
+      Program<'Model, 'Msg>
+
+  /// <summary>
   /// Adds a per-frame tick message to the program.
   /// </summary>
   /// <remarks>

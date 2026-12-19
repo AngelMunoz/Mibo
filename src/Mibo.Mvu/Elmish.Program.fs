@@ -55,6 +55,7 @@ module Program =
     HasInputMapper = false
     ServiceRegistrations = []
     Profiler = ValueNone
+    Agent = ValueNone
   }
 
   /// <summary>
@@ -98,6 +99,7 @@ module Program =
     HasInputMapper = false
     ServiceRegistrations = []
     Profiler = ValueNone
+    Agent = ValueNone
   }
 
   /// <summary>
@@ -193,6 +195,27 @@ module Program =
   let withProfiler (profiler: FrameProfiler) (program: Program<'Model, 'Msg>) = {
     program with
         Profiler = ValueSome profiler
+  }
+
+  let withAgent(program: Program<'Model, 'Msg>) = {
+    program with
+        Agent =
+          ValueSome {
+            Options = AgentOptions.defaults
+            RequireFlag = true
+          }
+  }
+
+  let withAgentOptions
+    (options: AgentOptions)
+    (program: Program<'Model, 'Msg>)
+    : Program<'Model, 'Msg> = {
+    program with
+        Agent =
+          ValueSome {
+            Options = options
+            RequireFlag = false
+          }
   }
 
   /// <summary>
