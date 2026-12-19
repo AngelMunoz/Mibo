@@ -24,7 +24,8 @@ type AgentLogLevel =
 /// Options for the optional localhost agent bridge.
 /// </summary>
 /// <remarks>
-/// Use <see cref="P:Mibo.Elmish.AgentOptions.defaults"/> as a starting value.
+/// Use <see cref="P:Mibo.Elmish.AgentOptions.defaults"/> as a starting value and
+/// validate with <see cref="M:Mibo.Elmish.AgentOptions.validate"/>.
 /// A <c>ValueNone</c> port binds port 17420 and falls back to an OS-assigned
 /// port when 17420 is busy. <c>ValueSome 0</c> requests an OS-assigned port.
 /// <c>ValueSome n</c> pins port <c>n</c> and fails when <c>n</c> is busy.
@@ -56,12 +57,35 @@ type AgentOptions = {
   Log: (AgentLogLevel -> string -> unit) voption
 }
 
+/// <summary>Validation failures for agent bridge options.</summary>
+[<RequireQualifiedAccess>]
+type AgentOptionsError =
+  /// <summary>The pinned port is outside 0..65535.</summary>
+  | PortOutOfRange of port: int
+  /// <summary>MaxPendingInputs is less than 1.</summary>
+  | MaxPendingInputsOutOfRange of value: int
+  /// <summary>DriverLeaseSeconds is less than 1.</summary>
+  | DriverLeaseSecondsOutOfRange of value: int
+  /// <summary>The screenshot root is blank.</summary>
+  | ScreenshotRootBlank
+  /// <summary>The screenshot root is not a valid path.</summary>
+  | ScreenshotRootInvalid of detail: string
+
 /// <summary>Default values and helpers for agent bridge options.</summary>
 module AgentOptions =
   /// <summary>
   /// Default agent bridge options. The bridge is inactive until a host wires it.
   /// </summary>
   val defaults: AgentOptions
+
+  /// <summary>
+  /// Validates options and returns every failure. The bridge rejects invalid
+  /// ports, limits, and screenshot roots instead of clamping or defaulting them.
+  /// </summary>
+  val validate: options: AgentOptions -> Result<unit, AgentOptionsError list>
+
+  /// <summary>Returns a readable message for one validation failure.</summary>
+  val errorMessage: error: AgentOptionsError -> string
 
 /// <summary>
 /// Program-level agent bridge configuration. <c>RequireFlag</c> selects
@@ -92,58 +116,23 @@ module internal AgentStartup =
   /// Resolves activation from process arguments and environment variables.
   /// Returns <c>ValueNone</c> when the bridge is inactive.
   /// </summary>
+  /// <remarks>
+  /// Invalid flags, environment values, or options are reported to standard
+  /// error and the bridge stays inactive. The function does not throw for bad
+  /// startup input.
+  /// </remarks>
   val resolve: config: AgentConfig voption -> AgentStartup voption
-
-  /// <summary>
-  /// Resolves activation from explicit arguments and an environment lookup.
-  /// Command-line values win over environment values, which win over Options.
-  /// </summary>
-  val resolveWith:
-    args: string[] ->
-    getEnv: (string -> string option) ->
-    config: AgentConfig voption ->
-      AgentStartup voption
-
-/// <summary>Result of one completed host step request.</summary>
-type internal AgentStepResult = {
-  /// <summary>Completed host simulation frames since start.</summary>
-  Frame: int64
-  /// <summary>Number of host frames that actually advanced.</summary>
-  StepsExecuted: int
-  /// <summary>Whether the game requested quit during the step.</summary>
-  ShouldQuit: bool
-  /// <summary>Host simulation time in milliseconds.</summary>
-  TotalTimeMs: float
-  /// <summary>Whether the game is paused after the step.</summary>
-  Paused: bool
-}
-
-/// <summary>Completion of a pending step request.</summary>
-type internal AgentStepReply =
-  | StepOk of AgentStepResult
-  | StepError of string
 
 /// <summary>One pending host step request from <c>POST /step</c>.</summary>
 [<AllowNullLiteral>]
 [<Sealed>]
 type internal StepRequest =
-  internal new:
-    id: int64 * frames: int * dt: TimeSpan * isAsync: bool -> StepRequest
-
-  /// <summary>Request identifier used in responses and SSE events.</summary>
-  member Id: int64
-  /// <summary>Requested host frame count, from 1 to 600.</summary>
-  member Frames: int
-  /// <summary>Constant simulated delta for each host frame.</summary>
-  member Dt: TimeSpan
-  /// <summary>Whether the HTTP request used <c>async=1</c>.</summary>
-  member IsAsync: bool
-  /// <summary>
-  /// Claims completion once. The first caller gets true; later callers get false.
-  /// </summary>
-  member TryComplete: unit -> bool
-  /// <summary>Internal completion source for the HTTP handler.</summary>
-  member internal Completion: TaskCompletionSource<AgentStepReply>
+  class
+    /// <summary>Requested host frame count, from 1 to 600.</summary>
+    member Frames: int
+    /// <summary>Constant simulated delta for each host frame.</summary>
+    member Dt: TimeSpan
+  end
 
 /// <summary>Control messages drained by the game thread.</summary>
 type internal AgentControlMsg =
@@ -151,37 +140,10 @@ type internal AgentControlMsg =
   | Resume
   | Step of StepRequest
 
-/// <summary>Completion of a pending screenshot request.</summary>
-type internal ScreenshotReply =
-  | ScreenshotOk of
-    png: byte[] *
-    width: int *
-    height: int *
-    frame: int64 *
-    path: string voption
-  | ScreenshotError of string
-
 /// <summary>One pending screenshot request from <c>GET /screenshot</c>.</summary>
 [<AllowNullLiteral>]
 [<Sealed>]
-type internal ScreenshotWaiter =
-  internal new:
-    id: int64 * path: string voption * isAsync: bool -> ScreenshotWaiter
-
-  /// <summary>Request identifier used in responses and SSE events.</summary>
-  member Id: int64
-  /// <summary>Validated canonical output path, or <c>ValueNone</c> for a PNG response.</summary>
-  member Path: string voption
-  /// <summary>Whether the HTTP request used <c>async=1</c>.</summary>
-  member IsAsync: bool
-  /// <summary>
-  /// Claims completion once. The first caller gets true; later callers get false.
-  /// </summary>
-  member TryComplete: unit -> bool
-  /// <summary>Whether a caller already claimed completion.</summary>
-  member internal IsCompleted: bool
-  /// <summary>Internal completion source for the HTTP handler.</summary>
-  member internal Completion: TaskCompletionSource<ScreenshotReply>
+type internal ScreenshotWaiter = class end
 
 /// <summary>
 /// Authenticated loopback HTTP and SSE server for the Mibo agent bridge.
@@ -201,8 +163,12 @@ type internal AgentServer =
   /// <param name="overlay">Synthetic input overlay, or <c>ValueNone</c> when input is disabled.</param>
   /// <param name="backend">Backend name shown by <c>GET /llms.txt</c>.</param>
   /// <param name="runtime">Runtime name shown by <c>GET /llms.txt</c>.</param>
+  /// <exception cref="T:System.ArgumentException">
+  /// Thrown when options fail validation.
+  /// </exception>
   /// <exception cref="T:System.Net.Sockets.SocketException">
-  /// Thrown when a pinned port is busy or binding fails.
+  /// Thrown when a pinned port is busy or binding fails. The default port falls
+  /// back to an OS-assigned port only on <c>AddressAlreadyInUse</c>.
   /// </exception>
   new:
     options: AgentOptions *
