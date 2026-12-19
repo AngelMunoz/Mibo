@@ -23,7 +23,7 @@ Adaptive hosts use `AdaptiveProgram.withAgent` and `AdaptiveMonoGameProgram.ofPr
 
 `withAgent` starts the bridge only with `--agent` or `MIBO_AGENT=1` or `true`. A Debug build without the flag opens no socket. Use `#if DEBUG` to keep the call out of Release builds.
 
-Use `withAgentWith` to start the bridge directly with explicit options. It ignores activation flags:
+Use `withAgentOptions` to start the bridge directly with explicit options. It ignores activation flags:
 
 ```fsharp
 let options = {
@@ -34,7 +34,7 @@ let options = {
 
 let program =
   Program.mkProgram init update
-  |> Program.withAgentWith options
+  |> Program.withAgentOptions options
 ```
 
 ## Flags and defaults
@@ -55,15 +55,19 @@ The startup line prints the bound URL and the per-run token:
 [Mibo.Agent] Listening on http://127.0.0.1:17420 token=<32 hex> (docs: /llms.txt)
 ```
 
-Read `/llms.txt` with the token for the API. Logs do not repeat the session token. Custom `Log` sinks use qualified values such as `AgentLogLevel.Info`. `withAgentWith` uses its options directly; `AgentOptions.Port` is `int voption`.
+The bridge sends the startup line through `AgentOptions.Log`. With `ValueNone`, the default console sink writes Info and Debug to standard output and Warning and Error to standard error. A custom sink is called from several HTTP threads, so it must be thread-safe. The bridge ignores exceptions from the sink. Hosts pass their own startup log callback, so invalid startup input goes to the host output and never throws; the bridge stays inactive.
+
+Read `/llms.txt` without a token for the API guide. Every other route needs the token. Logs other than the startup line do not repeat the session token. Custom `Log` sinks use qualified values such as `AgentLogLevel.Info`. `withAgentOptions` uses its options directly; `AgentOptions.Port` is `int voption`.
+
+When the game runs without an agent-readable token, the user can stop it and let the agent start the game as a background task with stdout captured. The agent can then read the token from the startup line. Alternatively, pass `AgentOptions.Log` a file sink that writes the startup line to a file readable only by the current user, outside the repository. Do not share or commit that file.
 
 ## Endpoints
 
-Every request needs `Authorization: Bearer <token>` or `X-Agent-Token: <token>`. Send exactly one. Every request also needs `Host: 127.0.0.1:<port>` or `Host: localhost:<port>` and no `Origin` header.
+Every request except `GET /llms.txt` needs `Authorization: Bearer <token>` or `X-Agent-Token: <token>`. Send exactly one auth header. Every request also needs `Host: 127.0.0.1:<port>` or `Host: localhost:<port>` and no `Origin` header.
 
 | Method and path | Result |
 | --- | --- |
-| `GET /llms.txt` | Plain-text API guide with the actual port, screenshot root, limits, and input names. |
+| `GET /llms.txt` | Static plain-text API guide. Needs no token and contains no token, statistics, or host state. |
 | `GET /stats` | JSON with `frame`, `totalTimeMs`, `paused`, `width`, `height`, `stepInFlight`, and `profiler`. |
 | `GET /screenshot` | `image/png` bytes. Add `?path=frame.png` to save under the screenshot root and get JSON. |
 | `GET /events` | Server-sent events: `step`, `screenshot`, and `crash`. |
@@ -128,9 +132,9 @@ The lease expires after `DriverLeaseSeconds` of no valid control or input write.
 
 ## Security and limits
 
-The server binds `127.0.0.1` only. It uses a 128-bit random session token and compares it in fixed time. It rejects any `Origin` header and sends no CORS headers. It applies header, body, path, queue, waiter, SSE, and connection limits.
+The server binds `127.0.0.1` only. It uses a 128-bit random session token and compares it in fixed time. `/llms.txt` is static and unauthenticated; it contains no token, statistics, or host state. All other routes require the session token. The server rejects any `Origin` header and sends no CORS headers. It applies header, body, path, queue, waiter, SSE, and connection limits.
 
-The token protects against web pages, not against another process that runs as the same user and can read the game's terminal output. Do not expose the port through a proxy.
+The token protects against web pages, not against another process that runs as the same user and can read the game's terminal output or a file sink. Do not expose the port through a proxy.
 
 The bridge has no AOT publish gate. Its JSON handling is manual and reflection-free.
 

@@ -678,7 +678,7 @@ module AdaptiveProgram =
   val withAgent: program: AdaptiveProgram<'Frame> -> AdaptiveProgram<'Frame>
 
   /// <summary>Enables the optional localhost agent bridge with explicit options.</summary>
-  val withAgentWith:
+  val withAgentOptions:
     options: AgentOptions ->
     program: AdaptiveProgram<'Frame> ->
       AdaptiveProgram<'Frame>

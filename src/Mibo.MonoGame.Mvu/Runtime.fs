@@ -55,7 +55,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
   let mutable drawElapsed = TimeSpan.Zero
   let shotBatch = ResizeArray<ScreenshotWaiter>()
 
-  let startupOpt = AgentStartup.resolve program.Agent
+  let startupOpt = AgentStartup.resolve AgentHost.consoleLog program.Agent
   let agentClock = startupOpt.IsSome
 
   // Only a profiler supplied with withProfiler is measured. LoadContent

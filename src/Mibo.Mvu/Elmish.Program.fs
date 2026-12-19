@@ -206,7 +206,7 @@ module Program =
           }
   }
 
-  let withAgentWith
+  let withAgentOptions
     (options: AgentOptions)
     (program: Program<'Model, 'Msg>)
     : Program<'Model, 'Msg> = {

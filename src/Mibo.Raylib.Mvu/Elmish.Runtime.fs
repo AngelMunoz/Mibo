@@ -19,7 +19,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
   let mutable inputServiceOpt: IInput voption = ValueNone
 
   member _.Run() =
-    let startupOpt = AgentStartup.resolve program.Agent
+    let startupOpt = AgentStartup.resolve AgentHost.consoleLog program.Agent
 
     let config =
       let resolved =

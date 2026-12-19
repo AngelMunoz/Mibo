@@ -794,7 +794,7 @@ module AdaptiveProgram =
           }
   }
 
-  let withAgentWith
+  let withAgentOptions
     (options: AgentOptions)
     (program: AdaptiveProgram<'Frame>)
     : AdaptiveProgram<'Frame> = {

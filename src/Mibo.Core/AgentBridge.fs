@@ -21,17 +21,19 @@ open Mibo.Input
 
 module AgentResult =
   type Builder() =
-    member _.Bind
+    member inline _.Bind
       (result: Result<'a, 'error>, continuation: 'a -> Result<'b, 'error>)
       : Result<'b, 'error> =
       Result.bind continuation result
 
-    member _.Return(value: 'a) : Result<'a, 'error> = Ok value
+    member inline _.Return(value: 'a) : Result<'a, 'error> = Ok value
 
-    member _.ReturnFrom(result: Result<'a, 'error>) : Result<'a, 'error> =
+    member inline _.ReturnFrom
+      (result: Result<'a, 'error>)
+      : Result<'a, 'error> =
       result
 
-  let result = Builder()
+  let agentResult = Builder()
 
 [<Struct>]
 [<RequireQualifiedAccess>]
@@ -40,6 +42,14 @@ type AgentLogLevel =
   | Warning
   | Error
   | Debug
+
+module AgentLog =
+  let console(level: AgentLogLevel, message: string) =
+    match level with
+    | AgentLogLevel.Warning
+    | AgentLogLevel.Error -> Console.Error.WriteLine message
+    | AgentLogLevel.Info
+    | AgentLogLevel.Debug -> Console.Out.WriteLine message
 
 type AgentOptions = {
   Port: int voption
@@ -89,9 +99,10 @@ module AgentOptions =
     let add error = errors <- error :: errors
 
     match options.Port with
-    | ValueSome port when port < 0 || port > 65535 ->
-      add(AgentOptionsError.PortOutOfRange port)
-    | _ -> ()
+    | ValueSome port ->
+      if port < 0 || port > 65535 then
+        add(AgentOptionsError.PortOutOfRange port)
+    | ValueNone -> ()
 
     if options.MaxPendingInputs < 1 then
       add(AgentOptionsError.MaxPendingInputsOutOfRange options.MaxPendingInputs)
@@ -147,9 +158,7 @@ module internal AgentStartup =
     trimmed = "1" || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase)
 
   let envValue(getEnv: string -> string option, name: string) =
-    match getEnv name with
-    | Some value when not(String.IsNullOrWhiteSpace value) -> Some value
-    | _ -> None
+    getEnv name |> Option.filter(String.IsNullOrWhiteSpace >> not)
 
   let parsePort(source: string, text: string) : Result<int, AgentPortError> =
     match
@@ -175,6 +184,113 @@ module internal AgentStartup =
     | AgentStartupError.InvalidOptions errors ->
       errors |> List.map AgentOptions.errorMessage |> String.concat " "
 
+  let hasArg(args: string[], name: string) =
+    args
+    |> Array.exists(fun arg ->
+      String.Equals(arg, name, StringComparison.Ordinal))
+
+  let boolFromArgs(args: string[], name: string) =
+    let prefix = name + "="
+
+    args
+    |> Array.rev
+    |> Array.tryPick(fun arg ->
+      if String.Equals(arg, name, StringComparison.Ordinal) then
+        Some true
+      elif arg.StartsWith(prefix, StringComparison.Ordinal) then
+        Some(truthy(arg.Substring(prefix.Length)))
+      else
+        None)
+
+  [<TailCall>]
+  let rec scanPort
+    (args: string[])
+    (index: int)
+    (last: int option)
+    : Result<int option, AgentStartupError> =
+    if index >= args.Length then
+      Ok last
+    else
+      let arg = args[index]
+
+      if String.Equals(arg, "--agent-port", StringComparison.Ordinal) then
+        if index + 1 >= args.Length then
+          Error(AgentStartupError.MissingPortValue "--agent-port")
+        else
+          match parsePort("--agent-port", args[index + 1]) with
+          | Ok port -> scanPort args (index + 2) (Some port)
+          | Error error -> Error(AgentStartupError.InvalidPort error)
+      elif arg.StartsWith("--agent-port=", StringComparison.Ordinal) then
+        match
+          parsePort("--agent-port", arg.Substring("--agent-port=".Length))
+        with
+        | Ok port -> scanPort args (index + 1) (Some port)
+        | Error error -> Error(AgentStartupError.InvalidPort error)
+      else
+        scanPort args (index + 1) last
+
+  let scanPortArgs(args: string[]) : Result<int option, AgentStartupError> =
+    scanPort args 0 None
+
+  let choosePort
+    (args: string[], getEnv: string -> string option, fallback: int voption)
+    : Result<int voption, AgentStartupError> =
+    match scanPortArgs args with
+    | Error error -> Error error
+    | Ok(Some port) -> Ok(ValueSome port)
+    | Ok None ->
+      match envValue(getEnv, "MIBO_AGENT_PORT") with
+      | Some value ->
+        parsePort("MIBO_AGENT_PORT", value)
+        |> Result.map ValueSome
+        |> Result.mapError AgentStartupError.InvalidPort
+      | None -> Ok fallback
+
+  let activationEnabled(args: string[], getEnv: string -> string option) =
+    hasArg(args, "--agent")
+    || (match envValue(getEnv, "MIBO_AGENT") with
+        | Some value -> truthy value
+        | None -> false)
+
+  let resolveActive
+    (args: string[], getEnv: string -> string option, config: AgentConfig)
+    : Result<AgentStartup voption, AgentStartupError> =
+    let boolOption (flag: string) (envName: string) (fallback: bool) =
+      match boolFromArgs(args, flag) with
+      | Some value -> value
+      | None ->
+        match envValue(getEnv, envName) with
+        | Some value -> truthy value
+        | None -> fallback
+
+    AgentResult.agentResult {
+      let! port = choosePort(args, getEnv, config.Options.Port)
+
+      let paused =
+        boolOption
+          "--agent-paused"
+          "MIBO_AGENT_PAUSED"
+          config.Options.StartPaused
+
+      let verbose =
+        boolOption "--agent-verbose" "MIBO_AGENT_VERBOSE" config.Options.Verbose
+
+      let hidden = boolOption "--agent-hidden" "MIBO_AGENT_HIDDEN" false
+
+      let options = {
+        config.Options with
+            Port = port
+            StartPaused = paused
+            Verbose = verbose
+      }
+
+      do!
+        AgentOptions.validate options
+        |> Result.mapError AgentStartupError.InvalidOptions
+
+      return ValueSome { Options = options; Hidden = hidden }
+    }
+
   let resolveWith
     (
       args: string[],
@@ -183,124 +299,24 @@ module internal AgentStartup =
     ) : Result<AgentStartup voption, AgentStartupError> =
     match config with
     | ValueNone -> Ok ValueNone
-    | ValueSome config when not config.RequireFlag ->
-      AgentOptions.validate config.Options
-      |> Result.map(fun () ->
-        ValueSome {
-          Options = config.Options
-          Hidden = false
-        })
-      |> Result.mapError AgentStartupError.InvalidOptions
     | ValueSome config ->
-      let hasArg(name: string) =
-        args
-        |> Array.exists(fun arg ->
-          String.Equals(arg, name, StringComparison.Ordinal))
-
-      let boolFromArgs(name: string) =
-        let prefix = name + "="
-
-        args
-        |> Array.rev
-        |> Array.tryPick(fun arg ->
-          if String.Equals(arg, name, StringComparison.Ordinal) then
-            Some true
-          elif arg.StartsWith(prefix, StringComparison.Ordinal) then
-            Some(truthy(arg.Substring(prefix.Length)))
-          else
-            None)
-
-      let rec scanPort
-        (index: int)
-        (last: int option)
-        : Result<int option, AgentStartupError> =
-        if index >= args.Length then
-          Ok last
-        else
-          let arg = args[index]
-
-          if String.Equals(arg, "--agent-port", StringComparison.Ordinal) then
-            if index + 1 >= args.Length then
-              Error(AgentStartupError.MissingPortValue "--agent-port")
-            else
-              match parsePort("--agent-port", args[index + 1]) with
-              | Ok port -> scanPort (index + 2) (Some port)
-              | Error error -> Error(AgentStartupError.InvalidPort error)
-          elif arg.StartsWith("--agent-port=", StringComparison.Ordinal) then
-            match
-              parsePort("--agent-port", arg.Substring("--agent-port=".Length))
-            with
-            | Ok port -> scanPort (index + 1) (Some port)
-            | Error error -> Error(AgentStartupError.InvalidPort error)
-          else
-            scanPort (index + 1) last
-
-      let active =
-        hasArg "--agent"
-        || (match envValue(getEnv, "MIBO_AGENT") with
-            | Some value -> truthy value
-            | None -> false)
-
-      if not active then
+      if not config.RequireFlag then
+        AgentOptions.validate config.Options
+        |> Result.map(fun () ->
+          ValueSome {
+            Options = config.Options
+            Hidden = false
+          })
+        |> Result.mapError AgentStartupError.InvalidOptions
+      elif not(activationEnabled(args, getEnv)) then
         Ok ValueNone
       else
-        AgentResult.result {
-          let! portFromArgs = scanPort 0 None
+        resolveActive(args, getEnv, config)
 
-          let! port =
-            match portFromArgs with
-            | Some port -> Ok(ValueSome port)
-            | None ->
-              match envValue(getEnv, "MIBO_AGENT_PORT") with
-              | Some value ->
-                parsePort("MIBO_AGENT_PORT", value)
-                |> Result.map ValueSome
-                |> Result.mapError AgentStartupError.InvalidPort
-              | None -> Ok config.Options.Port
-
-          let boolOption (flag: string) (envName: string) (fallback: bool) =
-            match boolFromArgs flag with
-            | Some value -> value
-            | None ->
-              match envValue(getEnv, envName) with
-              | Some value -> truthy value
-              | None -> fallback
-
-          let paused =
-            boolOption
-              "--agent-paused"
-              "MIBO_AGENT_PAUSED"
-              config.Options.StartPaused
-
-          let verbose =
-            boolOption
-              "--agent-verbose"
-              "MIBO_AGENT_VERBOSE"
-              config.Options.Verbose
-
-          let hidden =
-            match boolFromArgs "--agent-hidden" with
-            | Some value -> value
-            | None ->
-              match envValue(getEnv, "MIBO_AGENT_HIDDEN") with
-              | Some value -> truthy value
-              | None -> false
-
-          let options = {
-            config.Options with
-                Port = port
-                StartPaused = paused
-                Verbose = verbose
-          }
-
-          do!
-            AgentOptions.validate options
-            |> Result.mapError AgentStartupError.InvalidOptions
-
-          return ValueSome { Options = options; Hidden = hidden }
-        }
-
-  let resolve(config: AgentConfig voption) : AgentStartup voption =
+  let resolve
+    (log: AgentLogLevel -> string -> unit)
+    (config: AgentConfig voption)
+    : AgentStartup voption =
     let args = Environment.GetCommandLineArgs()
 
     let getEnv(name: string) =
@@ -309,7 +325,11 @@ module internal AgentStartup =
     match resolveWith(args, getEnv, config) with
     | Ok startup -> startup
     | Error error ->
-      Console.Error.WriteLine $"[Mibo.Agent] {errorMessage error}"
+      try
+        log AgentLogLevel.Error $"[Mibo.Agent] {errorMessage error}"
+      with _ ->
+        ()
+
       ValueNone
 
 type internal AgentStepResult = {
@@ -577,9 +597,17 @@ module AgentPaths =
     else
       root + string Path.DirectorySeparatorChar
 
-  let validate
-    (root: string, raw: string)
-    : Result<string, ScreenshotPathError> =
+  let inline isPrintableAscii(c: char) = c >= ' ' && c <= '~'
+
+  let inline isInvalidPathCharacter(c: char) =
+    c = '"' || c = '<' || c = '>' || c = '|' || c = '?' || c = '*'
+
+  let isPlainRelative(raw: string) =
+    not(raw.StartsWith("/", StringComparison.Ordinal))
+    && not(raw.EndsWith("/", StringComparison.Ordinal))
+    && not(Path.IsPathRooted raw)
+
+  let validateSyntax(raw: string) : Result<unit, ScreenshotPathError> =
     if String.IsNullOrEmpty raw then
       Error ScreenshotPathError.Empty
     elif raw.Length > 240 then
@@ -588,102 +616,215 @@ module AgentPaths =
       Error ScreenshotPathError.Backslash
     elif raw.Contains ':' then
       Error ScreenshotPathError.Colon
-    elif
-      raw.StartsWith("/", StringComparison.Ordinal)
-      || raw.EndsWith("/", StringComparison.Ordinal)
-    then
+    elif not(isPlainRelative raw) then
       Error ScreenshotPathError.NotRelative
-    elif Path.IsPathRooted raw then
-      Error ScreenshotPathError.NotRelative
-    elif not(raw |> Seq.forall(fun c -> c >= ' ' && c <= '~')) then
+    elif not(String.forall isPrintableAscii raw) then
       Error ScreenshotPathError.NonPrintableAscii
-    elif
-      raw
-      |> Seq.exists(fun c ->
-        c = '"' || c = '<' || c = '>' || c = '|' || c = '?' || c = '*')
-    then
+    elif String.exists isInvalidPathCharacter raw then
       Error ScreenshotPathError.InvalidCharacter
     else
-      let segments = raw.Split([| '/' |], StringSplitOptions.None)
-      let mutable error: ScreenshotPathError option = None
+      Ok()
 
-      for segment in segments do
-        if error.IsNone then
-          if segment.Length = 0 then
-            error <- Some ScreenshotPathError.EmptySegment
-          elif segment = "." || segment = ".." then
-            error <- Some ScreenshotPathError.DotSegment
-          elif
-            segment.EndsWith(".", StringComparison.Ordinal)
-            || segment.EndsWith(" ", StringComparison.Ordinal)
-          then
-            error <- Some ScreenshotPathError.TrailingDotOrSpace
-          elif segment.Length = 0 || segment.Trim().Length = 0 then
-            error <- Some ScreenshotPathError.BlankSegment
-          else
-            let dot = segment.IndexOf '.'
+  let validateSegment(segment: string) : Result<unit, ScreenshotPathError> =
+    if segment.Length = 0 then
+      Error ScreenshotPathError.EmptySegment
+    elif segment = "." || segment = ".." then
+      Error ScreenshotPathError.DotSegment
+    elif
+      segment.EndsWith(".", StringComparison.Ordinal)
+      || segment.EndsWith(" ", StringComparison.Ordinal)
+    then
+      Error ScreenshotPathError.TrailingDotOrSpace
+    elif segment.Trim().Length = 0 then
+      Error ScreenshotPathError.BlankSegment
+    else
+      let dot = segment.IndexOf '.'
 
-            let stem =
-              (if dot >= 0 then segment.Substring(0, dot) else segment).Trim()
+      let stem =
+        (if dot >= 0 then segment.Substring(0, dot) else segment).Trim()
 
-            if reservedDeviceNames.Contains stem then
-              error <- Some ScreenshotPathError.ReservedDeviceName
+      if reservedDeviceNames.Contains stem then
+        Error ScreenshotPathError.ReservedDeviceName
+      else
+        Ok()
 
-      match error with
-      | Some error -> Error error
-      | None ->
-        let last = segments[segments.Length - 1]
+  let validateSegments(segments: string[]) : Result<unit, ScreenshotPathError> =
+    match
+      segments
+      |> Array.tryPick(fun segment ->
+        match validateSegment segment with
+        | Ok() -> None
+        | Error error -> Some error)
+    with
+    | Some error -> Error error
+    | None -> Ok()
 
-        if
-          last.Length <= 4
-          || not(last.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-        then
-          Error ScreenshotPathError.MissingPngExtension
-        elif Directory.Exists root && isReparse root then
-          Error ScreenshotPathError.RootIsReparsePoint
-        elif File.Exists root then
-          Error ScreenshotPathError.RootIsNotDirectory
+  let validatePngName(segments: string[]) : Result<unit, ScreenshotPathError> =
+    let last = segments[segments.Length - 1]
+
+    if
+      last.Length <= 4
+      || not(last.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+    then
+      Error ScreenshotPathError.MissingPngExtension
+    else
+      Ok()
+
+  let validateRoot(root: string) : Result<unit, ScreenshotPathError> =
+    if Directory.Exists root && isReparse root then
+      Error ScreenshotPathError.RootIsReparsePoint
+    elif File.Exists root then
+      Error ScreenshotPathError.RootIsNotDirectory
+    else
+      Ok()
+
+  let validateExistingTarget(full: string) : Result<unit, ScreenshotPathError> =
+    if File.Exists full && isReparse full then
+      Error ScreenshotPathError.TargetIsReparsePoint
+    elif Directory.Exists full then
+      Error ScreenshotPathError.TargetIsDirectory
+    else
+      Ok()
+
+  let validateParentSegments
+    (root: string, segments: string[], full: string)
+    : Result<unit, ScreenshotPathError> =
+    let mutable error: ScreenshotPathError option = None
+    let mutable current = root
+
+    for index = 0 to segments.Length - 2 do
+      if error.IsNone then
+        current <- Path.Combine(current, segments[index])
+
+        if Directory.Exists current then
+          if isReparse current then
+            error <- Some ScreenshotPathError.TraversesReparsePoint
+        elif File.Exists current then
+          error <- Some ScreenshotPathError.SegmentIsNotDirectory
+
+    match error with
+    | Some error -> Error error
+    | None -> validateExistingTarget full
+
+  let resolveFullPath(root: string, raw: string) =
+    Path.GetFullPath(
+      Path.Combine(root, raw.Replace('/', Path.DirectorySeparatorChar))
+    )
+
+  let validate
+    (root: string, raw: string)
+    : Result<string, ScreenshotPathError> = AgentResult.agentResult {
+    do! validateSyntax raw
+    let segments = raw.Split([| '/' |], StringSplitOptions.None)
+    do! validateSegments segments
+    do! validatePngName segments
+    do! validateRoot root
+    let full = resolveFullPath(root, raw)
+
+    do!
+      if not(full.StartsWith(rootPrefix root, pathComparison)) then
+        Error ScreenshotPathError.EscapesRoot
+      else
+        Ok()
+
+    do! validateParentSegments(root, segments, full)
+    return full
+  }
+
+  let normalizeRoot(root: string) =
+    Path.TrimEndingDirectorySeparator(Path.GetFullPath root)
+
+  let ensureRootDirectory(root: string) : Result<unit, ScreenshotPathError> =
+    if Directory.Exists root then
+      if isReparse root then
+        Error ScreenshotPathError.RootIsReparsePoint
+      else
+        Ok()
+    elif File.Exists root then
+      Error ScreenshotPathError.RootIsNotDirectory
+    else
+      Directory.CreateDirectory root |> ignore
+
+      if isReparse root then
+        Error ScreenshotPathError.RootIsReparsePoint
+      else
+        Ok()
+
+  let relativeDirectory(normalizedRoot: string, directory: string) =
+    if directory.Length > normalizedRoot.Length then
+      directory
+        .Substring(normalizedRoot.Length)
+        .TrimStart(Path.DirectorySeparatorChar)
+    else
+      ""
+
+  let splitDirectory(relative: string) =
+    if String.IsNullOrEmpty relative then
+      Array.empty
+    else
+      relative.Split(
+        [| Path.DirectorySeparatorChar |],
+        StringSplitOptions.RemoveEmptyEntries
+      )
+
+  let ensureDirectoryChain
+    (normalizedRoot: string, directory: string)
+    : Result<unit, ScreenshotPathError> =
+    let mutable error: ScreenshotPathError option = None
+    let mutable current = normalizedRoot
+
+    for segment in splitDirectory(relativeDirectory(normalizedRoot, directory)) do
+      if error.IsNone then
+        current <- Path.Combine(current, segment)
+
+        if Directory.Exists current then
+          if isReparse current then
+            error <- Some ScreenshotPathError.TraversesReparsePoint
+        elif File.Exists current then
+          error <- Some ScreenshotPathError.SegmentIsNotDirectory
         else
-          let full =
-            Path.GetFullPath(
-              Path.Combine(root, raw.Replace('/', Path.DirectorySeparatorChar))
-            )
+          Directory.CreateDirectory current |> ignore
 
-          if not(full.StartsWith(rootPrefix root, pathComparison)) then
-            Error ScreenshotPathError.EscapesRoot
-          else
-            let mutable componentError: ScreenshotPathError option = None
-            let mutable current = root
+          if isReparse current then
+            error <- Some ScreenshotPathError.TraversesReparsePoint
 
-            for index = 0 to segments.Length - 2 do
-              if componentError.IsNone then
-                current <- Path.Combine(current, segments[index])
+    match error with
+    | Some error -> Error error
+    | None -> Ok()
 
-                if Directory.Exists current then
-                  if isReparse current then
-                    componentError <-
-                      Some ScreenshotPathError.TraversesReparsePoint
-                elif File.Exists current then
-                  componentError <-
-                    Some ScreenshotPathError.SegmentIsNotDirectory
+  let tryDeleteTemporary(path: string) =
+    try
+      if File.Exists path then
+        File.Delete path
+    with
+    | :? IOException
+    | :? UnauthorizedAccessException -> ()
 
-            if componentError.IsNone && File.Exists full && isReparse full then
-              componentError <- Some ScreenshotPathError.TargetIsReparsePoint
+  let writeTemporaryFile
+    (full: string, png: byte[])
+    : Result<unit, ScreenshotWriteError> =
+    let parent = Path.GetDirectoryName full
 
-            if componentError.IsNone && Directory.Exists full then
-              componentError <- Some ScreenshotPathError.TargetIsDirectory
+    let temporary =
+      Path.Combine(parent, $".{Path.GetFileName full}.{Guid.NewGuid():N}.tmp")
 
-            match componentError with
-            | Some error -> Error error
-            | None -> Ok full
+    try
+      File.WriteAllBytes(temporary, png)
+      File.Move(temporary, full, true)
+      Ok()
+    with
+    | :? IOException as ex ->
+      tryDeleteTemporary temporary
+      Error(ScreenshotWriteError.WriteFailed ex.Message)
+    | :? UnauthorizedAccessException as ex ->
+      tryDeleteTemporary temporary
+      Error(ScreenshotWriteError.WriteFailed ex.Message)
 
   let writeAtomic
     (root: string, full: string, png: byte[])
     : Result<unit, ScreenshotWriteError> =
     try
-      let normalizedRoot =
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath root)
-
+      let normalizedRoot = normalizeRoot root
       let directory = Path.GetDirectoryName full
 
       if String.IsNullOrEmpty directory then
@@ -691,98 +832,21 @@ module AgentPaths =
       elif not(full.StartsWith(rootPrefix normalizedRoot, pathComparison)) then
         Error(ScreenshotWriteError.InvalidPath ScreenshotPathError.EscapesRoot)
       else
-        let mutable error: ScreenshotPathError option = None
+        AgentResult.agentResult {
+          do!
+            ensureRootDirectory normalizedRoot
+            |> Result.mapError ScreenshotWriteError.InvalidPath
 
-        if Directory.Exists normalizedRoot then
-          if isReparse normalizedRoot then
-            error <- Some ScreenshotPathError.RootIsReparsePoint
-        elif File.Exists normalizedRoot then
-          error <- Some ScreenshotPathError.RootIsNotDirectory
-        else
-          Directory.CreateDirectory normalizedRoot |> ignore
+          do!
+            ensureDirectoryChain(normalizedRoot, directory)
+            |> Result.mapError ScreenshotWriteError.InvalidPath
 
-          if isReparse normalizedRoot then
-            error <- Some ScreenshotPathError.RootIsReparsePoint
+          do!
+            validateExistingTarget full
+            |> Result.mapError ScreenshotWriteError.InvalidPath
 
-        let relativeDirectory =
-          if directory.Length > normalizedRoot.Length then
-            directory
-              .Substring(normalizedRoot.Length)
-              .TrimStart(Path.DirectorySeparatorChar)
-          else
-            ""
-
-        let directorySegments =
-          if String.IsNullOrEmpty relativeDirectory then
-            Array.empty
-          else
-            relativeDirectory.Split(
-              [| Path.DirectorySeparatorChar |],
-              StringSplitOptions.RemoveEmptyEntries
-            )
-
-        let mutable current = normalizedRoot
-
-        for segment in directorySegments do
-          if error.IsNone then
-            current <- Path.Combine(current, segment)
-
-            if Directory.Exists current then
-              if isReparse current then
-                error <- Some ScreenshotPathError.TraversesReparsePoint
-            elif File.Exists current then
-              error <- Some ScreenshotPathError.SegmentIsNotDirectory
-            else
-              Directory.CreateDirectory current |> ignore
-
-              if isReparse current then
-                error <- Some ScreenshotPathError.TraversesReparsePoint
-
-        match error with
-        | Some pathError -> Error(ScreenshotWriteError.InvalidPath pathError)
-        | None ->
-          if File.Exists full && isReparse full then
-            Error(
-              ScreenshotWriteError.InvalidPath
-                ScreenshotPathError.TargetIsReparsePoint
-            )
-          elif Directory.Exists full then
-            Error(
-              ScreenshotWriteError.InvalidPath
-                ScreenshotPathError.TargetIsDirectory
-            )
-          else
-            let parent = Path.GetDirectoryName full
-
-            let temporary =
-              Path.Combine(
-                parent,
-                $".{Path.GetFileName full}.{Guid.NewGuid():N}.tmp"
-              )
-
-            try
-              File.WriteAllBytes(temporary, png)
-              File.Move(temporary, full, true)
-              Ok()
-            with
-            | :? IOException as ex ->
-              try
-                if File.Exists temporary then
-                  File.Delete temporary
-              with
-              | :? IOException
-              | :? UnauthorizedAccessException -> ()
-
-              Error(ScreenshotWriteError.WriteFailed ex.Message)
-            | :? UnauthorizedAccessException as ex ->
-              try
-                if File.Exists temporary then
-                  File.Delete temporary
-              with
-              | :? IOException
-              | :? UnauthorizedAccessException -> ()
-
-              Error(ScreenshotWriteError.WriteFailed ex.Message)
+          return! writeTemporaryFile(full, png)
+        }
     with
     | :? IOException as ex -> Error(ScreenshotWriteError.WriteFailed ex.Message)
     | :? UnauthorizedAccessException as ex ->
@@ -827,12 +891,15 @@ module AgentJson =
 
     buffer.WrittenSpan.ToArray()
 
-  let writeOkFields(writer: Utf8JsonWriter) =
+  let inline writeOkFields(writer: Utf8JsonWriter) =
     writer.WriteStartObject()
     writer.WriteBoolean("ok", true)
     writer.WriteEndObject()
 
-  let writeErrorFields(writer: Utf8JsonWriter, code: string, message: string) =
+  let inline writeErrorFields
+    (code: string, message: string)
+    (writer: Utf8JsonWriter)
+    =
     writer.WriteStartObject()
     writer.WriteBoolean("ok", false)
     writer.WriteString("error", code)
@@ -840,9 +907,12 @@ module AgentJson =
     writer.WriteEndObject()
 
   let errorBytes(code: string, message: string) =
-    bytes(fun writer -> writeErrorFields(writer, code, message))
+    bytes(writeErrorFields(code, message))
 
-  let writeFloat(writer: Utf8JsonWriter, name: string, value: float32) =
+  let inline writeFloat
+    (name: string, value: float32)
+    (writer: Utf8JsonWriter)
+    =
     writer.WritePropertyName name
 
     if Single.IsFinite value then
@@ -850,17 +920,19 @@ module AgentJson =
     else
       writer.WriteNullValue()
 
-  let writeOptionalFloat
-    (writer: Utf8JsonWriter, name: string, value: float32 voption)
+  let inline writeOptionalFloat
+    (name: string, value: float32 voption)
+    (writer: Utf8JsonWriter)
     =
     match value with
-    | ValueSome v -> writeFloat(writer, name, v)
+    | ValueSome v -> writer |> writeFloat(name, v)
     | ValueNone ->
       writer.WritePropertyName name
       writer.WriteNullValue()
 
-  let writeOptionalInt64
-    (writer: Utf8JsonWriter, name: string, value: int64 voption)
+  let inline writeOptionalInt64
+    (name: string, value: int64 voption)
+    (writer: Utf8JsonWriter)
     =
     writer.WritePropertyName name
 
@@ -868,27 +940,27 @@ module AgentJson =
     | ValueSome v -> writer.WriteNumberValue(v: int64)
     | ValueNone -> writer.WriteNullValue()
 
-  let writeProfiler(writer: Utf8JsonWriter, stats: FrameStats) =
+  let writeProfiler (stats: FrameStats) (writer: Utf8JsonWriter) =
     writer.WriteStartObject()
-    writeFloat(writer, "framesPerSecond", stats.FramesPerSecond)
-    writeOptionalFloat(writer, "drawsPerSecond", stats.DrawsPerSecond)
-    writeFloat(writer, "simStepsPerSecond", stats.SimStepsPerSecond)
-    writeFloat(writer, "frameMs", stats.FrameMs)
-    writeFloat(writer, "worstFrameMs", stats.WorstFrameMs)
-    writeFloat(writer, "updateMs", stats.UpdateMs)
-    writeOptionalFloat(writer, "drawMs", stats.DrawMs)
+    writer |> writeFloat("framesPerSecond", stats.FramesPerSecond)
+    writer |> writeOptionalFloat("drawsPerSecond", stats.DrawsPerSecond)
+    writer |> writeFloat("simStepsPerSecond", stats.SimStepsPerSecond)
+    writer |> writeFloat("frameMs", stats.FrameMs)
+    writer |> writeFloat("worstFrameMs", stats.WorstFrameMs)
+    writer |> writeFloat("updateMs", stats.UpdateMs)
+    writer |> writeOptionalFloat("drawMs", stats.DrawMs)
     writer.WriteNumber("allocatedBytes", stats.AllocatedBytes)
     writer.WriteNumber("gen0Collections", stats.Gen0Collections)
     writer.WriteNumber("gen1Collections", stats.Gen1Collections)
     writer.WriteNumber("gen2Collections", stats.Gen2Collections)
     writer.WriteNumber("slowFrames", stats.SlowFrames)
     writer.WriteNumber("totalFrames", stats.TotalFrames)
-    writeOptionalInt64(writer, "gpuDrawCalls", stats.GpuDrawCalls)
-    writeOptionalInt64(writer, "gpuPrimitives", stats.GpuPrimitives)
-    writeOptionalInt64(writer, "gpuTextureBinds", stats.GpuTextureBinds)
+    writer |> writeOptionalInt64("gpuDrawCalls", stats.GpuDrawCalls)
+    writer |> writeOptionalInt64("gpuPrimitives", stats.GpuPrimitives)
+    writer |> writeOptionalInt64("gpuTextureBinds", stats.GpuTextureBinds)
     writer.WriteEndObject()
 
-  let writeStats(writer: Utf8JsonWriter, snapshot: AgentStatsSnapshot) =
+  let writeStats (snapshot: AgentStatsSnapshot) (writer: Utf8JsonWriter) =
     writer.WriteStartObject()
     writer.WriteNumber("frame", snapshot.Frame)
     writer.WriteNumber("totalTimeMs", snapshot.TotalTimeMs)
@@ -899,13 +971,14 @@ module AgentJson =
     writer.WritePropertyName "profiler"
 
     match snapshot.Profiler with
-    | ValueSome stats -> writeProfiler(writer, stats)
+    | ValueSome stats -> writer |> writeProfiler stats
     | ValueNone -> writer.WriteNullValue()
 
     writer.WriteEndObject()
 
   let writeStepResult
-    (writer: Utf8JsonWriter, id: int64, result: AgentStepResult)
+    (id: int64, result: AgentStepResult)
+    (writer: Utf8JsonWriter)
     =
     writer.WriteStartObject()
     writer.WriteBoolean("ok", true)
@@ -917,8 +990,20 @@ module AgentJson =
     writer.WriteBoolean("paused", result.Paused)
     writer.WriteEndObject()
 
+  let writeStepFailed
+    (id: int64, code: string, message: string)
+    (writer: Utf8JsonWriter)
+    =
+    writer.WriteStartObject()
+    writer.WriteNumber("id", id)
+    writer.WriteBoolean("ok", false)
+    writer.WriteString("error", code)
+    writer.WriteString("message", message)
+    writer.WriteEndObject()
+
   let writeScreenshotEvent
-    (writer: Utf8JsonWriter, eventArgs: ScreenshotEventArgs)
+    (eventArgs: ScreenshotEventArgs)
+    (writer: Utf8JsonWriter)
     =
     writer.WriteStartObject()
     writer.WriteNumber("id", eventArgs.Id)
@@ -933,7 +1018,8 @@ module AgentJson =
     writer.WriteEndObject()
 
   let writeScreenshotResult
-    (writer: Utf8JsonWriter, args: ScreenshotResultArgs)
+    (args: ScreenshotResultArgs)
+    (writer: Utf8JsonWriter)
     =
     writer.WriteStartObject()
     writer.WriteBoolean("ok", true)
@@ -944,8 +1030,20 @@ module AgentJson =
     writer.WriteNumber("height", args.Height)
     writer.WriteEndObject()
 
+  let writeScreenshotFailed
+    (id: int64, message: string)
+    (writer: Utf8JsonWriter)
+    =
+    writer.WriteStartObject()
+    writer.WriteNumber("id", id)
+    writer.WriteBoolean("ok", false)
+    writer.WriteString("error", "screenshot_failed")
+    writer.WriteString("message", message)
+    writer.WriteEndObject()
+
   let writeDriver
-    (writer: Utf8JsonWriter, driverToken: string, ttlSeconds: int)
+    (driverToken: string, ttlSeconds: int)
+    (writer: Utf8JsonWriter)
     =
     writer.WriteStartObject()
     writer.WriteBoolean("ok", true)
@@ -953,10 +1051,15 @@ module AgentJson =
     writer.WriteNumber("ttlSeconds", ttlSeconds)
     writer.WriteEndObject()
 
-  let writeAccepted(writer: Utf8JsonWriter, id: int64) =
+  let inline writeAccepted (id: int64) (writer: Utf8JsonWriter) =
     writer.WriteStartObject()
     writer.WriteBoolean("ok", true)
     writer.WriteNumber("id", id)
+    writer.WriteEndObject()
+
+  let inline writeCrash (message: string) (writer: Utf8JsonWriter) =
+    writer.WriteStartObject()
+    writer.WriteString("message", message)
     writer.WriteEndObject()
 
 module AgentEvents =
@@ -964,37 +1067,15 @@ module AgentEvents =
     let eventName, json =
       match event with
       | StepCompleted(id, result) ->
-        "step",
-        AgentJson.bytes(fun writer ->
-          AgentJson.writeStepResult(writer, id, result))
+        "step", AgentJson.bytes(AgentJson.writeStepResult(id, result))
       | StepFailed(id, code, message) ->
-        "step",
-        AgentJson.bytes(fun writer ->
-          writer.WriteStartObject()
-          writer.WriteNumber("id", id)
-          writer.WriteBoolean("ok", false)
-          writer.WriteString("error", code)
-          writer.WriteString("message", message)
-          writer.WriteEndObject())
+        "step", AgentJson.bytes(AgentJson.writeStepFailed(id, code, message))
       | ScreenshotCompleted eventArgs ->
-        "screenshot",
-        AgentJson.bytes(fun writer ->
-          AgentJson.writeScreenshotEvent(writer, eventArgs))
+        "screenshot", AgentJson.bytes(AgentJson.writeScreenshotEvent eventArgs)
       | ScreenshotFailed(id, message) ->
         "screenshot",
-        AgentJson.bytes(fun writer ->
-          writer.WriteStartObject()
-          writer.WriteNumber("id", id)
-          writer.WriteBoolean("ok", false)
-          writer.WriteString("error", "screenshot_failed")
-          writer.WriteString("message", message)
-          writer.WriteEndObject())
-      | Crash message ->
-        "crash",
-        AgentJson.bytes(fun writer ->
-          writer.WriteStartObject()
-          writer.WriteString("message", message)
-          writer.WriteEndObject())
+        AgentJson.bytes(AgentJson.writeScreenshotFailed(id, message))
+      | Crash message -> "crash", AgentJson.bytes(AgentJson.writeCrash message)
 
     let data = Encoding.UTF8.GetString json
     $"event: {eventName}\ndata: {data}\n\n"
@@ -1035,42 +1116,63 @@ module AgentQuery =
     elif c >= 'A' && c <= 'F' then int c - int 'A' + 10
     else -1
 
-  let decode(text: string) : string option =
-    let bytes = ResizeArray<byte>(text.Length)
-    let mutable valid = true
-    let mutable index = 0
+  let writeUtf8Character(destination: byte[], offset: int, c: char) =
+    let code = int c
 
-    while valid && index < text.Length do
-      let c = text[index]
+    if code < 0x800 then
+      destination[offset] <- byte(0xC0 ||| (code >>> 6))
+      destination[offset + 1] <- byte(0x80 ||| (code &&& 0x3F))
+      offset + 2
+    else
+      destination[offset] <- byte(0xE0 ||| (code >>> 12))
+      destination[offset + 1] <- byte(0x80 ||| ((code >>> 6) &&& 0x3F))
+      destination[offset + 2] <- byte(0x80 ||| (code &&& 0x3F))
+      offset + 3
 
-      if c = '%' then
-        if index + 2 >= text.Length then
-          valid <- false
-        else
-          let high = hexValue text[index + 1]
-          let low = hexValue text[index + 2]
+  let decode(text: ReadOnlySpan<char>) : string option =
+    let buffer = ArrayPool<byte>.Shared.Rent(max 1 (text.Length * 3))
 
-          if high < 0 || low < 0 then
+    try
+      let mutable valid = true
+      let mutable index = 0
+      let mutable count = 0
+
+      while valid && index < text.Length do
+        let c = text[index]
+
+        if c = '%' then
+          if index + 2 >= text.Length then
             valid <- false
           else
-            bytes.Add(byte((high <<< 4) ||| low))
-            index <- index + 3
-      elif c = '+' then
-        bytes.Add(byte ' ')
-        index <- index + 1
-      elif int c < 128 then
-        bytes.Add(byte c)
-        index <- index + 1
-      elif not(Char.IsSurrogate c) then
-        bytes.AddRange(Encoding.UTF8.GetBytes(string c))
-        index <- index + 1
-      else
-        valid <- false
+            let high = hexValue text[index + 1]
+            let low = hexValue text[index + 2]
 
-    if not valid then
-      None
-    else
-      Some(Encoding.UTF8.GetString(bytes.ToArray()))
+            if high < 0 || low < 0 then
+              valid <- false
+            else
+              buffer[count] <- byte((high <<< 4) ||| low)
+              count <- count + 1
+              index <- index + 3
+        elif c = '+' then
+          buffer[count] <- byte ' '
+          count <- count + 1
+          index <- index + 1
+        elif int c < 128 then
+          buffer[count] <- byte c
+          count <- count + 1
+          index <- index + 1
+        elif not(Char.IsSurrogate c) then
+          count <- writeUtf8Character(buffer, count, c)
+          index <- index + 1
+        else
+          valid <- false
+
+      if valid then
+        Some(Encoding.UTF8.GetString(buffer.AsSpan(0, count)))
+      else
+        None
+    finally
+      ArrayPool<byte>.Shared.Return buffer
 
   let parse
     (rawQuery: string)
@@ -1081,48 +1183,106 @@ module AgentQuery =
       Ok values
     else
       let mutable error: AgentQueryError option = None
+      let raw = rawQuery.AsSpan()
+      let mutable offset = 0
 
-      for pair in rawQuery.Split('&') do
-        if error.IsNone && pair.Length > 0 then
+      while error.IsNone && offset < raw.Length do
+        let remaining = raw.Slice offset
+        let ampersand = remaining.IndexOf '&'
+
+        let pair =
+          if ampersand >= 0 then
+            remaining.Slice(0, ampersand)
+          else
+            remaining
+
+        let nextOffset =
+          if ampersand >= 0 then
+            offset + ampersand + 1
+          else
+            raw.Length
+
+        if pair.Length > 0 then
           let separator = pair.IndexOf '='
 
-          let rawKey, rawValue =
-            if separator >= 0 then
-              pair.Substring(0, separator), pair.Substring(separator + 1)
-            else
-              pair, ""
+          let rawKey = if separator >= 0 then pair.Slice(0, separator) else pair
 
-          match decode rawKey, decode rawValue with
-          | Some key, Some value when key.Length > 0 ->
-            if values.ContainsKey key then
-              error <- Some(AgentQueryError.DuplicateParameter key)
+          let rawValue =
+            if separator >= 0 then
+              pair.Slice(separator + 1)
             else
-              values[key] <- value
-          | _ -> error <- Some AgentQueryError.InvalidEncoding
+              pair.Slice(pair.Length)
+
+          match decode rawKey with
+          | None -> error <- Some AgentQueryError.InvalidEncoding
+          | Some key ->
+            match decode rawValue with
+            | None -> error <- Some AgentQueryError.InvalidEncoding
+            | Some value ->
+              if key.Length = 0 then
+                error <- Some AgentQueryError.InvalidEncoding
+              elif values.ContainsKey key then
+                error <- Some(AgentQueryError.DuplicateParameter key)
+              else
+                values[key] <- value
+
+        offset <- nextOffset
 
       match error with
       | Some error -> Error error
       | None -> Ok values
 
   let tryGet(query: Dictionary<string, string>, name: string) =
-    match query.TryGetValue name with
-    | true, value -> Some value
-    | _ -> None
+    let mutable value = ""
+
+    if query.TryGetValue(name, &value) then Some value else None
+
+  let parseBoolValue(value: string) : bool voption =
+    if
+      value = "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase)
+    then
+      ValueSome true
+    elif
+      value = "0" || value.Equals("false", StringComparison.OrdinalIgnoreCase)
+    then
+      ValueSome false
+    else
+      ValueNone
 
   let parseBool
     (query: Dictionary<string, string>, name: string)
     : Result<bool, AgentQueryError> =
     match tryGet(query, name) with
     | None -> Ok false
-    | Some value when
-      value = "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase)
-      ->
-      Ok true
-    | Some value when
-      value = "0" || value.Equals("false", StringComparison.OrdinalIgnoreCase)
-      ->
-      Ok false
-    | Some _ -> Error(AgentQueryError.InvalidBoolean name)
+    | Some value ->
+      match parseBoolValue value with
+      | ValueSome parsed -> Ok parsed
+      | ValueNone -> Error(AgentQueryError.InvalidBoolean name)
+
+  let parseFrames(value: string) : Result<int, AgentQueryError> =
+    match
+      Int32.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture)
+    with
+    | true, frames ->
+      if frames >= 1 && frames <= 600 then
+        Ok frames
+      else
+        Error AgentQueryError.InvalidFrames
+    | _ -> Error AgentQueryError.InvalidFrames
+
+  let parseDt(value: string) : Result<float, AgentQueryError> =
+    let floatStyle =
+      NumberStyles.AllowLeadingSign
+      ||| NumberStyles.AllowDecimalPoint
+      ||| NumberStyles.AllowExponent
+
+    match Double.TryParse(value, floatStyle, CultureInfo.InvariantCulture) with
+    | true, dt ->
+      if Double.IsFinite dt && dt > 0.0 && dt <= 1.0 then
+        Ok dt
+      else
+        Error AgentQueryError.InvalidDelta
+    | _ -> Error AgentQueryError.InvalidDelta
 
   let parseStepQuery
     (query: Dictionary<string, string>)
@@ -1130,27 +1290,12 @@ module AgentQuery =
     let framesResult =
       match tryGet(query, "frames") with
       | None -> Ok 1
-      | Some value ->
-        match
-          Int32.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture)
-        with
-        | true, frames when frames >= 1 && frames <= 600 -> Ok frames
-        | _ -> Error AgentQueryError.InvalidFrames
+      | Some value -> parseFrames value
 
     let dtResult =
       match tryGet(query, "dt") with
       | None -> Ok(1.0 / 60.0)
-      | Some value ->
-        let floatStyle =
-          NumberStyles.AllowLeadingSign
-          ||| NumberStyles.AllowDecimalPoint
-          ||| NumberStyles.AllowExponent
-
-        match
-          Double.TryParse(value, floatStyle, CultureInfo.InvariantCulture)
-        with
-        | true, dt when Double.IsFinite dt && dt > 0.0 && dt <= 1.0 -> Ok dt
-        | _ -> Error AgentQueryError.InvalidDelta
+      | Some value -> parseDt value
 
     match framesResult, dtResult with
     | Error error, _
@@ -1216,7 +1361,7 @@ module AgentHttp =
     IsShuttingDown: unit -> bool
   }
 
-  let error(status: int, code: string, message: string) = {
+  let inline error(status: int, code: string, message: string) = {
     Status = status
     Code = code
     Message = message
@@ -1306,74 +1451,66 @@ module AgentHttp =
             Query = query
           }
 
+  let duplicateHeaderError(name: string) =
+    if name.Equals("Host", StringComparison.OrdinalIgnoreCase) then
+      error(403, "forbidden", "Duplicate Host header.")
+    elif name.Equals("Origin", StringComparison.OrdinalIgnoreCase) then
+      error(403, "forbidden", "Duplicate Origin header.")
+    elif
+      name.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
+      || name.Equals("X-Agent-Token", StringComparison.OrdinalIgnoreCase)
+    then
+      error(401, "unauthorized", "Duplicate authorization header.")
+    else
+      error(400, "bad_request", $"Duplicate header '{name}'.")
+
+  let parseHeaderLine
+    (headers: Dictionary<string, string>, line: string)
+    : Result<unit, HttpError> =
+    if line[0] = ' ' || line[0] = '\t' then
+      Error(error(400, "bad_request", "Folded header lines are not supported."))
+    else
+      let colon = line.IndexOf ':'
+
+      if colon <= 0 then
+        Error(error(400, "bad_request", "Malformed header line."))
+      else
+        let name = line.Substring(0, colon)
+        let value = line.Substring(colon + 1).Trim([| ' '; '\t' |])
+
+        if not(String.forall isTokenChar name) then
+          Error(error(400, "bad_request", "Invalid header name."))
+        elif headers.ContainsKey name then
+          Error(duplicateHeaderError name)
+        elif headers.Count >= 128 then
+          Error(error(400, "bad_request", "Too many request headers."))
+        else
+          headers[name] <- value
+          Ok()
+
+  let rec readHeaderLines
+    (headers: Dictionary<string, string>, lines: string[], index: int)
+    : Result<unit, HttpError> =
+    if index >= lines.Length then
+      Error(error(400, "bad_request", "Malformed request headers."))
+    else
+      let line = lines[index]
+
+      if line.Length = 0 then
+        Ok()
+      else
+        match parseHeaderLine(headers, line) with
+        | Error error -> Error error
+        | Ok() -> readHeaderLines(headers, lines, index + 1)
+
   let parseHeaders
     (lines: string[])
     : Result<Dictionary<string, string>, HttpError> =
     let headers = Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 
-    let mutable headerError: HttpError option = None
-    let mutable lineIndex = 1
-    let mutable finished = false
-
-    while headerError.IsNone && not finished && lineIndex < lines.Length do
-      let line = lines[lineIndex]
-
-      if line.Length = 0 then
-        finished <- true
-      elif line[0] = ' ' || line[0] = '\t' then
-        headerError <-
-          Some(
-            error(400, "bad_request", "Folded header lines are not supported.")
-          )
-      else
-        let colon = line.IndexOf ':'
-
-        if colon <= 0 then
-          headerError <-
-            Some(error(400, "bad_request", "Malformed header line."))
-        else
-          let name = line.Substring(0, colon)
-          let value = line.Substring(colon + 1).Trim([| ' '; '\t' |])
-
-          if not(name |> Seq.forall isTokenChar) then
-            headerError <-
-              Some(error(400, "bad_request", "Invalid header name."))
-          elif headers.ContainsKey name then
-            if name.Equals("Host", StringComparison.OrdinalIgnoreCase) then
-              headerError <-
-                Some(error(403, "forbidden", "Duplicate Host header."))
-            elif name.Equals("Origin", StringComparison.OrdinalIgnoreCase) then
-              headerError <-
-                Some(error(403, "forbidden", "Duplicate Origin header."))
-            elif
-              name.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
-              || name.Equals(
-                "X-Agent-Token",
-                StringComparison.OrdinalIgnoreCase
-              )
-            then
-              headerError <-
-                Some(
-                  error(401, "unauthorized", "Duplicate authorization header.")
-                )
-            else
-              headerError <-
-                Some(error(400, "bad_request", $"Duplicate header '{name}'."))
-          elif headers.Count >= 128 then
-            headerError <-
-              Some(error(400, "bad_request", "Too many request headers."))
-          else
-            headers[name] <- value
-
-      lineIndex <- lineIndex + 1
-
-    if headerError.IsNone && not finished then
-      headerError <-
-        Some(error(400, "bad_request", "Malformed request headers."))
-
-    match headerError with
-    | Some err -> Error err
-    | None ->
+    match readHeaderLines(headers, lines, 1) with
+    | Error error -> Error error
+    | Ok() ->
       if headers.ContainsKey "Transfer-Encoding" then
         Error(error(400, "bad_request", "Transfer-Encoding is not supported."))
       else
@@ -1382,46 +1519,45 @@ module AgentHttp =
   let parseContentLength
     (headers: Dictionary<string, string>)
     : Result<int, HttpError> =
-    match headers.TryGetValue "Content-Length" with
-    | false, _ -> Ok 0
-    | true, value ->
-      if
-        value.Length = 0
-        || not(value |> Seq.forall(fun c -> c >= '0' && c <= '9'))
-      then
-        Error(error(400, "bad_request", "Invalid Content-Length header."))
-      else
-        match
-          Int64.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture)
-        with
-        | true, length when length <= 65536L -> Ok(int length)
-        | _ ->
-          Error(
-            error(
-              413,
-              "payload_too_large",
-              "The request body exceeds 65536 bytes."
-            )
-          )
+    let mutable value = ""
+
+    if not(headers.TryGetValue("Content-Length", &value)) then
+      Ok 0
+    elif
+      value.Length = 0
+      || not(String.forall (fun c -> c >= '0' && c <= '9') value)
+    then
+      Error(error(400, "bad_request", "Invalid Content-Length header."))
+    else
+      let tooLarge =
+        error(413, "payload_too_large", "The request body exceeds 65536 bytes.")
+
+      match
+        Int64.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture)
+      with
+      | true, length ->
+        if length <= 65536L then Ok(int length) else Error tooLarge
+      | _ -> Error tooLarge
 
   let parseExpect
     (headers: Dictionary<string, string>)
     : Result<bool, HttpError> =
-    match headers.TryGetValue "Expect" with
-    | false, _ -> Ok false
-    | true, value ->
-      if value.Equals("100-continue", StringComparison.OrdinalIgnoreCase) then
-        Ok true
-      else
-        Error(
-          error(
-            417,
-            "expectation_failed",
-            "Only Expect: 100-continue is supported."
-          )
-        )
+    let mutable value = ""
 
-  let parseHead(bytes: byte[]) : Result<RequestHead, HttpError> =
+    if not(headers.TryGetValue("Expect", &value)) then
+      Ok false
+    elif value.Equals("100-continue", StringComparison.OrdinalIgnoreCase) then
+      Ok true
+    else
+      Error(
+        error(
+          417,
+          "expectation_failed",
+          "Only Expect: 100-continue is supported."
+        )
+      )
+
+  let validateHeadFraming(bytes: byte[]) : Result<unit, HttpError> =
     let mutable framingError = None
     let mutable index = 0
 
@@ -1443,7 +1579,12 @@ module AgentHttp =
 
     match framingError with
     | Some message -> Error(error(400, "bad_request", message))
-    | None ->
+    | None -> Ok()
+
+  let parseHead(bytes: byte[]) : Result<RequestHead, HttpError> =
+    match validateHeadFraming bytes with
+    | Error error -> Error error
+    | Ok() ->
       let text = Encoding.ASCII.GetString bytes
 
       let lines = text.Split([| "\r\n" |], StringSplitOptions.None)
@@ -1451,7 +1592,7 @@ module AgentHttp =
       if lines.Length < 3 then
         Error(error(400, "bad_request", "Malformed request headers."))
       else
-        AgentResult.result {
+        AgentResult.agentResult {
           let! line = parseRequestLine lines[0]
           let! headers = parseHeaders lines
           let! contentLength = parseContentLength headers
@@ -1740,15 +1881,16 @@ module AgentInput =
   let getString
     (properties: Dictionary<string, JsonElement>, name: string)
     : Result<string, AgentInputError> =
-    match properties.TryGetValue name with
-    | false, _ -> Error(AgentInputError.RequiredField name)
-    | true, element ->
-      if element.ValueKind = JsonValueKind.String then
-        match element.GetString() with
-        | null -> Error(AgentInputError.FieldNotString name)
-        | value -> Ok value
-      else
-        Error(AgentInputError.FieldNotString name)
+    let mutable element = Unchecked.defaultof<JsonElement>
+
+    if not(properties.TryGetValue(name, &element)) then
+      Error(AgentInputError.RequiredField name)
+    elif element.ValueKind = JsonValueKind.String then
+      match element.GetString() with
+      | null -> Error(AgentInputError.FieldNotString name)
+      | value -> Ok value
+    else
+      Error(AgentInputError.FieldNotString name)
 
   let finiteNumber
     (name: string, element: JsonElement)
@@ -1782,36 +1924,43 @@ module AgentInput =
   let requiredCoordinate
     (properties: Dictionary<string, JsonElement>, name: string)
     : Result<float32, AgentInputError> =
-    match properties.TryGetValue name with
-    | false, _ -> Error(AgentInputError.RequiredField name)
-    | true, element -> coordinateElement(name, element)
+    let mutable element = Unchecked.defaultof<JsonElement>
+
+    if not(properties.TryGetValue(name, &element)) then
+      Error(AgentInputError.RequiredField name)
+    else
+      coordinateElement(name, element)
 
   let optionalCoordinate
     (properties: Dictionary<string, JsonElement>, name: string)
     : Result<float32 voption, AgentInputError> =
-    match properties.TryGetValue name with
-    | false, _ -> Ok ValueNone
-    | true, element -> coordinateElement(name, element) |> Result.map ValueSome
+    let mutable element = Unchecked.defaultof<JsonElement>
+
+    if not(properties.TryGetValue(name, &element)) then
+      Ok ValueNone
+    else
+      coordinateElement(name, element) |> Result.map ValueSome
 
   let getSlot
     (properties: Dictionary<string, JsonElement>)
     : Result<int, AgentInputError> =
-    match properties.TryGetValue "slot" with
-    | false, _ -> Error(AgentInputError.RequiredField "slot")
-    | true, element ->
-      if element.ValueKind <> JsonValueKind.Number then
-        Error AgentInputError.SlotOutOfRange
-      else
-        let mutable slot = 0
+    let mutable element = Unchecked.defaultof<JsonElement>
 
-        if element.TryGetInt32(&slot) && slot >= 0 && slot <= 3 then
-          Ok slot
-        else
-          Error AgentInputError.SlotOutOfRange
+    if not(properties.TryGetValue("slot", &element)) then
+      Error(AgentInputError.RequiredField "slot")
+    elif element.ValueKind <> JsonValueKind.Number then
+      Error AgentInputError.SlotOutOfRange
+    else
+      let mutable slot = 0
+
+      if element.TryGetInt32(&slot) && slot >= 0 && slot <= 3 then
+        Ok slot
+      else
+        Error AgentInputError.SlotOutOfRange
 
   let getKey
     (properties: Dictionary<string, JsonElement>)
-    : Result<KeyCode, AgentInputError> = AgentResult.result {
+    : Result<KeyCode, AgentInputError> = AgentResult.agentResult {
     let! name = getString(properties, "key")
 
     match KeyCode.tryParse name with
@@ -1821,7 +1970,7 @@ module AgentInput =
 
   let getMouseButton
     (properties: Dictionary<string, JsonElement>)
-    : Result<MouseButtonCode, AgentInputError> = AgentResult.result {
+    : Result<MouseButtonCode, AgentInputError> = AgentResult.agentResult {
     let! name = getString(properties, "button")
 
     match MouseButtonCode.tryParse name with
@@ -1831,7 +1980,7 @@ module AgentInput =
 
   let getGamepadButton
     (properties: Dictionary<string, JsonElement>)
-    : Result<GamepadButtonCode, AgentInputError> = AgentResult.result {
+    : Result<GamepadButtonCode, AgentInputError> = AgentResult.agentResult {
     let! name = getString(properties, "button")
 
     match GamepadButtonCode.tryParse name with
@@ -1842,9 +1991,11 @@ module AgentInput =
   let optionalAnalog
     (properties: Dictionary<string, JsonElement>, field: AnalogField)
     : Result<float32, AgentInputError> =
-    match properties.TryGetValue field.Name with
-    | false, _ -> Ok 0f
-    | true, element ->
+    let mutable element = Unchecked.defaultof<JsonElement>
+
+    if not(properties.TryGetValue(field.Name, &element)) then
+      Ok 0f
+    else
       match finiteNumber(field.Name, element) with
       | Error error -> Error error
       | Ok value ->
@@ -1863,7 +2014,7 @@ module AgentInput =
     (
       properties: Dictionary<string, JsonElement>,
       make: KeyCode -> InputOverlayOp
-    ) = AgentResult.result {
+    ) = AgentResult.agentResult {
     do! validateFields(properties, [ "type"; "key" ])
     let! key = getKey properties
     return make key
@@ -1873,7 +2024,7 @@ module AgentInput =
     (
       properties: Dictionary<string, JsonElement>,
       make: MouseButtonCode -> InputOverlayOp
-    ) = AgentResult.result {
+    ) = AgentResult.agentResult {
     do! validateFields(properties, [ "type"; "button" ])
     let! button = getMouseButton properties
     return make button
@@ -1883,7 +2034,7 @@ module AgentInput =
     (
       properties: Dictionary<string, JsonElement>,
       make: float32 -> float32 -> InputOverlayOp
-    ) = AgentResult.result {
+    ) = AgentResult.agentResult {
     do! validateFields(properties, [ "type"; "x"; "y" ])
     let! x = requiredCoordinate(properties, "x")
     let! y = requiredCoordinate(properties, "y")
@@ -1894,15 +2045,105 @@ module AgentInput =
     (
       properties: Dictionary<string, JsonElement>,
       make: int -> GamepadButtonCode -> InputOverlayOp
-    ) = AgentResult.result {
+    ) = AgentResult.agentResult {
     do! validateFields(properties, [ "type"; "slot"; "button" ])
     let! slot = getSlot properties
     let! button = getGamepadButton properties
     return make slot button
   }
 
+  let leftXField = {
+    Name = "leftX"
+    Minimum = -1f
+    Maximum = 1f
+  }
+
+  let leftYField = {
+    Name = "leftY"
+    Minimum = -1f
+    Maximum = 1f
+  }
+
+  let rightXField = {
+    Name = "rightX"
+    Minimum = -1f
+    Maximum = 1f
+  }
+
+  let rightYField = {
+    Name = "rightY"
+    Minimum = -1f
+    Maximum = 1f
+  }
+
+  let leftTriggerField = {
+    Name = "leftTrigger"
+    Minimum = 0f
+    Maximum = 1f
+  }
+
+  let rightTriggerField = {
+    Name = "rightTrigger"
+    Minimum = 0f
+    Maximum = 1f
+  }
+
+  let parseMouseClickOp
+    (properties: Dictionary<string, JsonElement>)
+    : Result<InputOverlayOp, AgentInputError> = AgentResult.agentResult {
+    do! validateFields(properties, [ "type"; "button"; "x"; "y" ])
+
+    let! button = getMouseButton properties
+    let! x = optionalCoordinate(properties, "x")
+    let! y = optionalCoordinate(properties, "y")
+    return InputOverlayOp.MouseClick(button, x, y)
+  }
+
+  let parseGamepadAxisOp
+    (properties: Dictionary<string, JsonElement>)
+    : Result<InputOverlayOp, AgentInputError> = AgentResult.agentResult {
+    do!
+      validateFields(
+        properties,
+        [
+          "type"
+          "slot"
+          "leftX"
+          "leftY"
+          "rightX"
+          "rightY"
+          "leftTrigger"
+          "rightTrigger"
+        ]
+      )
+
+    let! slot = getSlot properties
+    let! leftX = optionalAnalog(properties, leftXField)
+    let! leftY = optionalAnalog(properties, leftYField)
+    let! rightX = optionalAnalog(properties, rightXField)
+    let! rightY = optionalAnalog(properties, rightYField)
+    let! leftTrigger = optionalAnalog(properties, leftTriggerField)
+    let! rightTrigger = optionalAnalog(properties, rightTriggerField)
+
+    let analog: GamepadAnalog = {
+      LeftThumbstick = Vector2(leftX, leftY)
+      RightThumbstick = Vector2(rightX, rightY)
+      LeftTrigger = leftTrigger
+      RightTrigger = rightTrigger
+    }
+
+    return InputOverlayOp.GamepadAxis(slot, analog)
+  }
+
+  let parseReleaseAllOp
+    (properties: Dictionary<string, JsonElement>)
+    : Result<InputOverlayOp, AgentInputError> = AgentResult.agentResult {
+    do! validateFields(properties, [ "type" ])
+    return InputOverlayOp.ReleaseAll
+  }
+
   let parseOp(element: JsonElement) : Result<InputOverlayOp, AgentInputError> =
-    AgentResult.result {
+    AgentResult.agentResult {
       let! properties = collect element
       let! opType = getString(properties, "type")
 
@@ -1918,14 +2159,7 @@ module AgentInput =
           )
         | "mouse_down" -> parseButtonOp(properties, InputOverlayOp.MouseDown)
         | "mouse_up" -> parseButtonOp(properties, InputOverlayOp.MouseUp)
-        | "mouse_click" -> AgentResult.result {
-            do! validateFields(properties, [ "type"; "button"; "x"; "y" ])
-
-            let! button = getMouseButton properties
-            let! x = optionalCoordinate(properties, "x")
-            let! y = optionalCoordinate(properties, "y")
-            return InputOverlayOp.MouseClick(button, x, y)
-          }
+        | "mouse_click" -> parseMouseClickOp properties
         | "mouse_scroll" ->
           parseCoordinatePair(
             properties,
@@ -1941,97 +2175,8 @@ module AgentInput =
             properties,
             fun slot button -> InputOverlayOp.GamepadUp(slot, button)
           )
-        | "gamepad_axis" -> AgentResult.result {
-            do!
-              validateFields(
-                properties,
-                [
-                  "type"
-                  "slot"
-                  "leftX"
-                  "leftY"
-                  "rightX"
-                  "rightY"
-                  "leftTrigger"
-                  "rightTrigger"
-                ]
-              )
-
-            let! slot = getSlot properties
-
-            let! leftX =
-              optionalAnalog(
-                properties,
-                {
-                  Name = "leftX"
-                  Minimum = -1f
-                  Maximum = 1f
-                }
-              )
-
-            let! leftY =
-              optionalAnalog(
-                properties,
-                {
-                  Name = "leftY"
-                  Minimum = -1f
-                  Maximum = 1f
-                }
-              )
-
-            let! rightX =
-              optionalAnalog(
-                properties,
-                {
-                  Name = "rightX"
-                  Minimum = -1f
-                  Maximum = 1f
-                }
-              )
-
-            let! rightY =
-              optionalAnalog(
-                properties,
-                {
-                  Name = "rightY"
-                  Minimum = -1f
-                  Maximum = 1f
-                }
-              )
-
-            let! leftTrigger =
-              optionalAnalog(
-                properties,
-                {
-                  Name = "leftTrigger"
-                  Minimum = 0f
-                  Maximum = 1f
-                }
-              )
-
-            let! rightTrigger =
-              optionalAnalog(
-                properties,
-                {
-                  Name = "rightTrigger"
-                  Minimum = 0f
-                  Maximum = 1f
-                }
-              )
-
-            let analog: GamepadAnalog = {
-              LeftThumbstick = Vector2(leftX, leftY)
-              RightThumbstick = Vector2(rightX, rightY)
-              LeftTrigger = leftTrigger
-              RightTrigger = rightTrigger
-            }
-
-            return InputOverlayOp.GamepadAxis(slot, analog)
-          }
-        | "release_all" -> AgentResult.result {
-            do! validateFields(properties, [ "type" ])
-            return InputOverlayOp.ReleaseAll
-          }
+        | "gamepad_axis" -> parseGamepadAxisOp properties
+        | "release_all" -> parseReleaseAllOp properties
         | _ -> Error(AgentInputError.UnknownInputType opType)
     }
 
@@ -2055,8 +2200,11 @@ module AgentInput =
 
         match error with
         | Some error -> Error error
-        | None when count = 0 -> Error AgentInputError.EmptyBatch
-        | None -> Ok(operations.ToArray())
+        | None ->
+          if count = 0 then
+            Error AgentInputError.EmptyBatch
+          else
+            Ok(operations.ToArray())
       elif root.ValueKind = JsonValueKind.Object then
         parseOp root |> Result.map(fun operation -> [| operation |])
       else
@@ -2068,11 +2216,11 @@ module AgentInput =
 // AgentServer
 // ---------------------------------------------------------------------------
 
-type internal DriverLease = {
-  Token: string
-  ExpiresAt: int64
-  Generation: int64
-}
+[<AllowNullLiteral>]
+[<Sealed>]
+type internal DriverLease(token: string, expiresAt: int64) =
+  member _.Token = token
+  member _.ExpiresAt = expiresAt
 
 [<Struct>]
 type AgentServerArgs = {
@@ -2134,9 +2282,6 @@ type internal IAgentServer =
 type internal AgentServerState = {
   Options: AgentOptions
   Overlay: InputOverlay voption
-  Backend: string
-  Runtime: string
-  LogLock: obj
   Listener: TcpListener
   BoundPort: int
   Token: string
@@ -2145,33 +2290,31 @@ type internal AgentServerState = {
   ScreenshotRoot: string
   TtlSeconds: int
   TtlTicks: int64
-  LeaseLock: obj
-  DriverLease: DriverLease option ref
-  LeaseGeneration: int64 ref
+  mutable DriverLease: DriverLease
   ControlQueue: ConcurrentQueue<AgentControlMsg>
   ShotWaiters: ConcurrentQueue<ScreenshotWaiter>
-  PendingControl: int ref
-  ActiveShotWaiters: int ref
-  StepInFlight: int ref
-  ActiveStep: StepRequest ref
-  NextRequestId: int64 ref
-  NextSubscriberId: int ref
-  NextConnectionId: int ref
-  QuitRequested: int ref
-  ShuttingDown: int ref
-  SseClosed: int ref
-  Disposed: int ref
-  Started: int ref
-  ActiveConnections: int ref
-  StatFrame: int64 ref
-  StatTotalTicks: int64 ref
-  StatPaused: int ref
-  StatWidth: int ref
-  StatHeight: int ref
-  LatestProfilerBox: obj ref
-  LatestProfilerValue: FrameStats voption ref
+  mutable PendingControl: int
+  mutable ActiveShotWaiters: int
+  mutable StepInFlight: int
+  mutable ActiveStep: StepRequest
+  mutable NextRequestId: int64
+  mutable NextSubscriberId: int
+  mutable NextConnectionId: int
+  mutable QuitRequested: int
+  mutable ShuttingDown: int
+  mutable SseClosed: int
+  mutable Disposed: int
+  mutable Started: int
+  mutable ActiveConnections: int
+  mutable StatFrame: int64
+  mutable StatTotalTicks: int64
+  mutable StatPaused: int
+  mutable StatWidth: int
+  mutable StatHeight: int
+  mutable LatestProfilerBox: obj
+  mutable LatestProfilerValue: FrameStats voption
   Subscribers: ConcurrentDictionary<int, SseSubscriber>
-  SubscriberCount: int ref
+  mutable SubscriberCount: int
   Connections: ConcurrentDictionary<int, Task>
   ShutdownCts: CancellationTokenSource
 }
@@ -2200,7 +2343,7 @@ type ConnectionState = {
   mutable ResponseStarted: bool
   mutable Logged: bool
   mutable Counted: bool
-  Cleaned: int ref
+  mutable Cleaned: int
 }
 
 type RequestContext = {
@@ -2221,23 +2364,165 @@ type HttpRejection = {
   ExtraHeaders: (string * string) list
 }
 
+module AgentDiscovery =
+  let llmsText =
+    """# Mibo Agent HTTP API
+
+This file is static discovery and instruction text. It contains no session token,
+no statistics, and no host state. Read the live port and token from the startup line.
+
+## Start the bridge and get the session token
+
+`Program.withAgent` and `AdaptiveProgram.withAgent` enable the bridge when the game
+starts with `--agent` or `MIBO_AGENT=1` (or `true`). `withAgentOptions` starts it with
+explicit options and ignores those flags.
+
+The bridge writes one startup line when it starts:
+
+    [Mibo.Agent] Listening on http://127.0.0.1:<port> token=<32 hex> (docs: /llms.txt)
+
+Use the token from that line. The token is new for each run. Do not guess a token or
+reuse a token from an earlier run. Log lines other than the startup line do not
+contain the token.
+
+If the game was launched without an agent-readable token, ask the user to stop it.
+Then start the game yourself as a background task with stdout captured, and read the
+token from that output.
+
+### Safe file sink for the token
+
+A host can pass `AgentOptions.Log` a thread-safe sink that writes the startup line to a
+file. The bridge sends the startup line through this sink. If the host has configured a
+file sink, read the token from that file. Keep the file readable only by the current
+user (for example, owner-only permissions), keep it outside the repository, and never
+commit it or copy it to shared logs.
+
+## Authentication and request rules
+
+`GET /llms.txt` (this file) needs no token. Every other route needs exactly one of:
+
+    Authorization: Bearer <token>
+    X-Agent-Token: <token>
+
+Every request also needs `Host: 127.0.0.1:<port>` or `Host: localhost:<port>`, and
+must not send an `Origin` header. The server binds 127.0.0.1 only and closes each
+connection after one response. It supports HTTP/1.1 with one request per connection.
+It does not support keep-alive, chunked bodies, or CONNECT. JSON routes need
+`Content-Type: application/json`. Request bodies are capped at 65536 bytes. A valid
+`Expect: 100-continue` request gets a `100 Continue` response.
+
+Errors use one JSON object: {"ok":false,"error":"<code>","message":"<text>"}.
+
+## Workflow (one-shot curl)
+
+Set H="Authorization: Bearer <token>" and P=<port>.
+
+1. Pause so simulation does not drift while you inspect frames:
+   curl -s -H "$H" -X POST http://127.0.0.1:$P/pause
+2. Send player input (single object or JSON array, returns 202 immediately):
+   curl -s -H "$H" -H "Content-Type: application/json" -X POST http://127.0.0.1:$P/input -d '{"type":"key_down","key":"Right"}'
+3. Advance host frames (replies after Draw):
+   curl -s -H "$H" -X POST "http://127.0.0.1:$P/step?frames=30&dt=0.0166667"
+4. Capture the current frame as PNG:
+   curl -s -H "$H" http://127.0.0.1:$P/screenshot -o frame.png
+   Or save under the host screenshot root:
+   curl -s -H "$H" "http://127.0.0.1:$P/screenshot?path=frame.png"
+5. Release held synthetic inputs:
+   curl -s -H "$H" -H "Content-Type: application/json" -X POST http://127.0.0.1:$P/input -d '{"type":"release_all"}'
+
+## Optional multi-client controls
+
+- Stream step, screenshot, and crash events via SSE:
+  curl -N -H "$H" http://127.0.0.1:$P/events
+- Claim an exclusive driver lease (other writers get 409 Conflict; readers stay open):
+  curl -s -H "$H" -X POST http://127.0.0.1:$P/driver
+  Send header X-Driver-Token: <driverToken> on writes while the lease is held.
+- Release the lease:
+  curl -s -H "$H" -H "X-Driver-Token: <driverToken>" -X DELETE http://127.0.0.1:$P/driver
+
+## Endpoints
+
+- GET    /llms.txt                              (this static file; no token)
+- GET    /stats                                 (frame, totalTimeMs, paused, width, height, stepInFlight, profiler)
+- GET    /events                                (SSE: step, screenshot, crash)
+- GET    /screenshot[?path=<rel.png>&async=1]   (path is confined to the host screenshot root)
+- POST   /input                                 (202; JSON; 409 input_disabled or driver_locked; 429 queue_full)
+- POST   /pause | /resume | /quit               (202)
+- POST   /step[?frames=<1..600>&dt=<sec>&async=1]
+- POST   /driver | DELETE /driver
+
+## Input types
+
+- key_down, key_up, key_tap: {"type":"key_down","key":"<KeyCode>"}
+- mouse_move: {"type":"mouse_move","x":400,"y":300}
+- mouse_down, mouse_up: {"type":"mouse_down","button":"<MouseButtonCode>"}
+- mouse_click: {"type":"mouse_click","button":"<MouseButtonCode>","x":400,"y":300}
+- mouse_scroll: {"type":"mouse_scroll","x":0,"y":1}
+- gamepad_down, gamepad_up: {"type":"gamepad_down","slot":0,"button":"<GamepadButtonCode>"}
+- gamepad_axis: {"type":"gamepad_axis","slot":0,"leftX":0,"leftY":0,"rightX":0,"rightY":0,"leftTrigger":0,"rightTrigger":0}
+- release_all: {"type":"release_all"}
+
+A gamepad slot (0..3) is a hardware slot. Mapping slots to players is game-dependent.
+Names ignore case. A key tap or mouse click schedules its release for the next input
+poll. A later explicit hold cancels that release. A batch is validated before it enters
+the queue. Invalid input returns 400. A full queue returns 429. `release_all` clears
+synthetic state only.
+
+## Valid names
+
+KeyCode: A..Z, D0..D9 (or 0..9), F1..F12, Up, Down, Left, Right, Space, Enter, Escape,
+  Tab, Backspace, Delete, Insert, Home, End, PageUp, PageDown, LeftShift, RightShift,
+  LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper, Grave, Minus,
+  Equal, LeftBracket, RightBracket, Backslash, Semicolon, Apostrophe, Comma, Period,
+  Slash, CapsLock, PrintScreen, ScrollLock, Pause, Menu, NumLock, Kp0..Kp9, KpDecimal,
+  KpDivide, KpMultiply, KpSubtract, KpAdd, KpEnter, KpEqual.
+MouseButtonCode: Left, Right, Middle, Extra1, Extra2, Extra3, Extra4
+GamepadButtonCode: FaceUp, FaceRight, FaceDown, FaceLeft, LeftShoulder, RightShoulder,
+  LeftTrigger, RightTrigger, LeftStick, RightStick, Select, Start, Home,
+  DPadUp, DPadRight, DPadDown, DPadLeft
+Esc is an alias for Escape. Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft,
+Y=FaceUp.
+
+## Rules and limits
+
+- Send Host and no Origin on every request. Send exactly one auth header on every route
+  except GET /llms.txt.
+- JSON routes need Content-Type: application/json. Request bodies are capped at 65536 bytes.
+- Step frames: 1..600, default 1. Step dt: finite, 0 < dt <= 1.0 seconds, default 1/60.
+- Coordinates must be finite and within -1000000..1000000. Gamepad sticks range -1..1;
+  triggers range 0..1. Mouse scroll uses x and y deltas.
+- A step is N host-frame advances with a constant dt. One host frame can run zero, one,
+  or many fixed simulation updates. It is not a promise of N fixed simulation updates.
+  The fixed-step accumulator can survive between calls.
+- frame counts completed host simulation frames. Paused draws do not advance frame or
+  totalTimeMs. stepsExecuted counts host frames that actually advanced.
+- async=1 uses SSE and is best effort. The synchronous routes are the reliable path.
+  SSE has no replay. A slow subscriber can lose events. A heartbeat is a comment line.
+- With a driver lease active, writes need X-Driver-Token. Reads and screenshots do not.
+  The host chooses the lease TTL. The default is 30 seconds of no valid write.
+- The host chooses the screenshot root. The default is under the system temp directory,
+  one directory per process. The response gives the canonical path.
+- The host chooses the pending input limit. The default is 256 operations.
+- ?path= accepts a simple relative ASCII path ending in .png. It rejects absolute paths,
+  drive and UNC paths, backslashes, colons, dot and dot-dot segments, trailing dots or
+  spaces, reserved device names, and reparse points.
+- POST /input validates the entire batch before queueing. An empty batch is invalid.
+- A screenshot request is served once per host frame for all waiting requests. The
+  response has X-Mibo-Frame, X-Mibo-Width, and X-Mibo-Height headers when it returns PNG
+  bytes. Screenshot file writes run off the game thread.
+"""
+
 module AgentServer =
   let log(state: AgentServerState, level: AgentLogLevel, message: string) =
-    lock state.LogLock (fun () ->
-      try
-        match state.Options.Log with
-        | ValueSome sink -> sink level message
-        | ValueNone ->
-          match level with
-          | AgentLogLevel.Warning
-          | AgentLogLevel.Error -> Console.Error.WriteLine message
-          | AgentLogLevel.Info
-          | AgentLogLevel.Debug -> Console.Out.WriteLine message
-      with _ ->
-        ())
+    try
+      match state.Options.Log with
+      | ValueSome sink -> sink level message
+      | ValueNone -> AgentLog.console(level, message)
+    with _ ->
+      ()
 
   let nextId(state: AgentServerState) =
-    Interlocked.Increment(&state.NextRequestId.contents)
+    Interlocked.Increment(&state.NextRequestId)
 
   let tokenEquals(expected: string, actual: string) =
     if String.IsNullOrEmpty actual then
@@ -2252,106 +2537,126 @@ module AgentServer =
         actualBytes.AsSpan()
       )
 
-  let purgeExpiredLease(state: AgentServerState) =
-    match state.DriverLease.Value with
-    | Some lease when Stopwatch.GetTimestamp() >= lease.ExpiresAt ->
-      state.DriverLease.Value <- None
-
-      state.LeaseGeneration.Value <- state.LeaseGeneration.Value + 1L
-    | _ -> ()
+  let inline isLeaseActive(lease: DriverLease, now: int64) =
+    not(isNull lease) && now < lease.ExpiresAt
 
   let checkWriteAccess
     (state: AgentServerState, driverToken: string option)
     : bool =
-    lock state.LeaseLock (fun () ->
-      purgeExpiredLease state
+    let lease = Volatile.Read(&state.DriverLease)
 
-      match state.DriverLease.Value with
-      | None -> true
-      | Some lease ->
-        match driverToken with
-        | Some value -> tokenEquals(lease.Token, value)
-        | None -> false)
+    if not(isLeaseActive(lease, Stopwatch.GetTimestamp())) then
+      true
+    else
+      match driverToken with
+      | Some value -> tokenEquals(lease.Token, value)
+      | None -> false
 
   let refreshWriteLease(state: AgentServerState, driverToken: string option) =
-    lock state.LeaseLock (fun () ->
-      purgeExpiredLease state
+    let lease = Volatile.Read(&state.DriverLease)
+    let now = Stopwatch.GetTimestamp()
 
-      match state.DriverLease.Value, driverToken with
-      | Some lease, Some value when tokenEquals(lease.Token, value) ->
-        state.DriverLease.Value <-
-          Some {
-            lease with
-                ExpiresAt = Stopwatch.GetTimestamp() + state.TtlTicks
-          }
-      | _ -> ())
+    if isLeaseActive(lease, now) then
+      match driverToken with
+      | Some value ->
+        if tokenEquals(lease.Token, value) then
+          let updated = DriverLease(lease.Token, now + state.TtlTicks)
+
+          Interlocked.CompareExchange(&state.DriverLease, updated, lease)
+          |> ignore
+      | None -> ()
 
   let claimDriver
     (state: AgentServerState, driverToken: string option)
     : string option =
-    lock state.LeaseLock (fun () ->
-      purgeExpiredLease state
+    let mutable claimed = None
+    let mutable retry = true
 
-      match state.DriverLease.Value with
-      | None ->
+    while retry do
+      let lease = Volatile.Read(&state.DriverLease)
+      let now = Stopwatch.GetTimestamp()
+
+      if not(isLeaseActive(lease, now)) then
         let newToken = RandomNumberGenerator.GetHexString(32)
+        let candidate = DriverLease(newToken, now + state.TtlTicks)
 
-        state.LeaseGeneration.Value <- state.LeaseGeneration.Value + 1L
-
-        state.DriverLease.Value <-
-          Some {
-            Token = newToken
-            ExpiresAt = Stopwatch.GetTimestamp() + state.TtlTicks
-            Generation = state.LeaseGeneration.Value
-          }
-
-        Some newToken
-      | Some lease ->
+        if
+          Object.ReferenceEquals(
+            Interlocked.CompareExchange(&state.DriverLease, candidate, lease),
+            lease
+          )
+        then
+          claimed <- Some newToken
+          retry <- false
+      else
         match driverToken with
-        | Some value when tokenEquals(lease.Token, value) ->
-          state.DriverLease.Value <-
-            Some {
-              lease with
-                  ExpiresAt = Stopwatch.GetTimestamp() + state.TtlTicks
-            }
+        | Some value ->
+          if tokenEquals(lease.Token, value) then
+            let candidate = DriverLease(lease.Token, now + state.TtlTicks)
 
-          Some lease.Token
-        | _ -> None)
+            if
+              Object.ReferenceEquals(
+                Interlocked.CompareExchange(
+                  &state.DriverLease,
+                  candidate,
+                  lease
+                ),
+                lease
+              )
+            then
+              claimed <- Some lease.Token
+              retry <- false
+          else
+            retry <- false
+        | None -> retry <- false
+
+    claimed
 
   let releaseDriver
     (state: AgentServerState, driverToken: string option)
     : bool =
-    lock state.LeaseLock (fun () ->
-      purgeExpiredLease state
+    let mutable released = false
+    let mutable retry = true
 
-      match state.DriverLease.Value with
-      | None -> true
-      | Some lease ->
+    while retry do
+      let lease = Volatile.Read(&state.DriverLease)
+
+      if not(isLeaseActive(lease, Stopwatch.GetTimestamp())) then
+        released <- true
+        retry <- false
+      else
         match driverToken with
-        | Some value when tokenEquals(lease.Token, value) ->
-          state.DriverLease.Value <- None
+        | Some value ->
+          if tokenEquals(lease.Token, value) then
+            if
+              Object.ReferenceEquals(
+                Interlocked.CompareExchange(
+                  &state.DriverLease,
+                  (null: DriverLease),
+                  lease
+                ),
+                lease
+              )
+            then
+              released <- true
+              retry <- false
+          else
+            retry <- false
+        | None -> retry <- false
 
-          state.LeaseGeneration.Value <- state.LeaseGeneration.Value + 1L
-
-          true
-        | _ -> false)
+    released
 
   let enqueueControl(state: AgentServerState, message: AgentControlMsg) : bool =
     let mutable reserved = false
     let mutable retry = true
 
     while retry do
-      let current = Volatile.Read(&state.PendingControl.contents)
+      let current = Volatile.Read(&state.PendingControl)
 
       if current >= 64 then
         retry <- false
       elif
-        Interlocked.CompareExchange(
-          &state.PendingControl.contents,
-          current + 1,
-          current
-        )
-          =
+        Interlocked.CompareExchange(&state.PendingControl, current + 1, current) =
           current
       then
         state.ControlQueue.Enqueue message
@@ -2409,13 +2714,13 @@ module AgentServer =
 
     if not(isNull request) && request.TryComplete() then
       Interlocked.CompareExchange(
-        &state.ActiveStep.contents,
+        &state.ActiveStep,
         Unchecked.defaultof<StepRequest>,
         request
       )
       |> ignore
 
-      Volatile.Write(&state.StepInFlight.contents, 0)
+      Volatile.Write(&state.StepInFlight, 0)
 
       let result: AgentStepResult = {
         Frame = completion.Frame
@@ -2433,13 +2738,13 @@ module AgentServer =
   let failStep(state: AgentServerState, request: StepRequest, message: string) =
     if not(isNull request) && request.TryComplete() then
       Interlocked.CompareExchange(
-        &state.ActiveStep.contents,
+        &state.ActiveStep,
         Unchecked.defaultof<StepRequest>,
         request
       )
       |> ignore
 
-      Volatile.Write(&state.StepInFlight.contents, 0)
+      Volatile.Write(&state.StepInFlight, 0)
       let failure = stepFailure(state, message)
 
       if not state.Subscribers.IsEmpty then
@@ -2465,91 +2770,128 @@ module AgentServer =
     if not(isNull batch) then
       for waiter in batch do
         if not(isNull waiter) && waiter.TryComplete() then
-          Interlocked.Decrement(&state.ActiveShotWaiters.contents) |> ignore
+          Interlocked.Decrement(&state.ActiveShotWaiters) |> ignore
 
           waiter.Completion.TrySetResult(ScreenshotError failure) |> ignore
+
+  let screenshotEventArgs
+    (waiter: ScreenshotWaiter, batch: AgentScreenshotBatch, path: string voption) : ScreenshotEventArgs = {
+    Id = waiter.Id
+    Path = path
+    Frame = batch.Frame
+    Width = batch.Width
+    Height = batch.Height
+  }
+
+  let screenshotOkReply
+    (batch: AgentScreenshotBatch, image: byte[], path: string voption)
+    : ScreenshotReply =
+    ScreenshotOk {
+      Png = image
+      Width = batch.Width
+      Height = batch.Height
+      Frame = batch.Frame
+      Path = path
+    }
+
+  let failScreenshot
+    (state: AgentServerState, waiter: ScreenshotWaiter, message: string)
+    =
+    waiter.Completion.TrySetResult(
+      ScreenshotError(AgentFailure.ScreenshotFailed message)
+    )
+    |> ignore
+
+    if not state.Subscribers.IsEmpty then
+      publishEvent(state, ScreenshotFailed(waiter.Id, message))
+
+  let writeScreenshotFile
+    (
+      state: AgentServerState,
+      waiter: ScreenshotWaiter,
+      batch: AgentScreenshotBatch
+    ) =
+    let image = if isNull batch.Png then Array.empty else batch.Png
+
+    match waiter.Path with
+    | ValueSome capturedPath ->
+      match
+        AgentPaths.writeAtomic(state.ScreenshotRoot, capturedPath, image)
+      with
+      | Ok() ->
+        waiter.Completion.TrySetResult(
+          screenshotOkReply(batch, image, ValueSome capturedPath)
+        )
+        |> ignore
+
+        publishScreenshot(
+          state,
+          screenshotEventArgs(waiter, batch, ValueSome capturedPath)
+        )
+      | Error error ->
+        log(
+          state,
+          AgentLogLevel.Warning,
+          $"[Mibo.Agent] Screenshot write failed: {ScreenshotWriteError.detail error}"
+        )
+
+        failScreenshot(state, waiter, "Failed to write the screenshot file.")
+    | ValueNone ->
+      waiter.Completion.TrySetResult(screenshotOkReply(batch, image, ValueNone))
+      |> ignore
+
+      publishScreenshot(state, screenshotEventArgs(waiter, batch, ValueNone))
+
+  let startScreenshotWrite
+    (
+      state: AgentServerState,
+      waiter: ScreenshotWaiter,
+      batch: AgentScreenshotBatch
+    ) =
+    let write = async {
+      if state.ShutdownCts.IsCancellationRequested then
+        failScreenshot(state, waiter, "The agent server is shutting down.")
+      else
+        writeScreenshotFile(state, waiter, batch)
+    }
+
+    Async.StartWithContinuations(
+      write,
+      ignore,
+      (fun ex ->
+        log(
+          state,
+          AgentLogLevel.Warning,
+          $"[Mibo.Agent] Screenshot write failed: {ex.Message}"
+        )
+
+        failScreenshot(state, waiter, "The screenshot request failed.")),
+      (fun _ ->
+        failScreenshot(state, waiter, "The agent server is shutting down.")),
+      state.ShutdownCts.Token
+    )
 
   let completeScreenshots
     (state: AgentServerState, batch: AgentScreenshotBatch)
     =
-    let image = if isNull batch.Png then Array.empty else batch.Png
-
     if not(isNull batch.Waiters) then
       for waiter in batch.Waiters do
         if not(isNull waiter) && waiter.TryComplete() then
-          Interlocked.Decrement(&state.ActiveShotWaiters.contents) |> ignore
+          Interlocked.Decrement(&state.ActiveShotWaiters) |> ignore
 
           match waiter.Path with
-          | ValueSome capturedPath ->
-            Task.Run(fun () ->
-              let written =
-                AgentPaths.writeAtomic(
-                  state.ScreenshotRoot,
-                  capturedPath,
-                  image
-                )
-
-              match written with
-              | Ok() ->
-                waiter.Completion.TrySetResult(
-                  ScreenshotOk {
-                    Png = image
-                    Width = batch.Width
-                    Height = batch.Height
-                    Frame = batch.Frame
-                    Path = ValueSome capturedPath
-                  }
-                )
-                |> ignore
-
-                publishScreenshot(
-                  state,
-                  {
-                    Id = waiter.Id
-                    Path = ValueSome capturedPath
-                    Frame = batch.Frame
-                    Width = batch.Width
-                    Height = batch.Height
-                  }
-                )
-              | Error error ->
-                log(
-                  state,
-                  AgentLogLevel.Warning,
-                  $"[Mibo.Agent] Screenshot write failed: {ScreenshotWriteError.detail error}"
-                )
-
-                let message = "Failed to write the screenshot file."
-
-                waiter.Completion.TrySetResult(
-                  ScreenshotError(AgentFailure.ScreenshotFailed message)
-                )
-                |> ignore
-
-                if not state.Subscribers.IsEmpty then
-                  publishEvent(state, ScreenshotFailed(waiter.Id, message)))
-            |> ignore
+          | ValueSome _ -> startScreenshotWrite(state, waiter, batch)
           | ValueNone ->
+            let image = if isNull batch.Png then Array.empty else batch.Png
+
             waiter.Completion.TrySetResult(
-              ScreenshotOk {
-                Png = image
-                Width = batch.Width
-                Height = batch.Height
-                Frame = batch.Frame
-                Path = ValueNone
-              }
+              screenshotOkReply(batch, image, ValueNone)
             )
             |> ignore
 
             publishScreenshot(
               state,
-              {
-                Id = waiter.Id
-                Path = ValueNone
-                Frame = batch.Frame
-                Width = batch.Width
-                Height = batch.Height
-              }
+              screenshotEventArgs(waiter, batch, ValueNone)
             )
 
   let tryRegisterSse(state: AgentServerState) : SseSubscriber option =
@@ -2557,20 +2899,20 @@ module AgentServer =
     let mutable retry = true
 
     while retry do
-      let current = Volatile.Read(&state.SubscriberCount.contents)
+      let current = Volatile.Read(&state.SubscriberCount)
 
-      if Volatile.Read(&state.SseClosed.contents) <> 0 || current >= 16 then
+      if Volatile.Read(&state.SseClosed) <> 0 || current >= 16 then
         retry <- false
       elif
         Interlocked.CompareExchange(
-          &state.SubscriberCount.contents,
+          &state.SubscriberCount,
           current + 1,
           current
         )
           =
           current
       then
-        let id = Interlocked.Increment(&state.NextSubscriberId.contents)
+        let id = Interlocked.Increment(&state.NextSubscriberId)
 
         let channel =
           Channel.CreateBounded<AgentEvent>(
@@ -2599,13 +2941,13 @@ module AgentServer =
 
   let unregisterSse(state: AgentServerState, subscriber: SseSubscriber) =
     state.Subscribers.TryRemove subscriber.Id |> ignore
-    Interlocked.Decrement(&state.SubscriberCount.contents) |> ignore
+    Interlocked.Decrement(&state.SubscriberCount) |> ignore
     subscriber.Done.TrySetResult() |> ignore
 
   let publishCrashAndFlush(state: AgentServerState, message: string) =
     log(state, AgentLogLevel.Error, $"[Mibo.Agent] Game crashed: {message}")
 
-    Volatile.Write(&state.SseClosed.contents, 1)
+    Volatile.Write(&state.SseClosed, 1)
 
     let crash = Crash "The game stopped because of an unhandled error."
 
@@ -2656,8 +2998,11 @@ module AgentServer =
         return SseWaitOutcome.Available
       else
         return SseWaitOutcome.Closed
-    with :? OperationCanceledException when not(ct.IsCancellationRequested) ->
-      return SseWaitOutcome.Heartbeat
+    with :? OperationCanceledException ->
+      if ct.IsCancellationRequested then
+        return SseWaitOutcome.Closed
+      else
+        return SseWaitOutcome.Heartbeat
   }
 
   let streamSse(args: SseStreamArgs) : Task = task {
@@ -2705,116 +3050,6 @@ module AgentServer =
         $"[Mibo.Agent] Event stream failed: {ex.Message}"
       )
   }
-
-  let buildLlmsText(state: AgentServerState) =
-    let width = Volatile.Read(&state.StatWidth.contents)
-    let height = Volatile.Read(&state.StatHeight.contents)
-
-    let template =
-      """# Mibo Agent HTTP API
-
-Base URL: http://127.0.0.1:__PORT__
-Auth header (required on every request): Authorization: Bearer <token>
-Window: __WIDTH__x__HEIGHT__ (__BACKEND__, __RUNTIME__)
-Screenshot root for ?path=: __SCREENSHOT_ROOT__
-Maximum pending input operations: __MAX_INPUT__
-Driver lease TTL in seconds: __LEASE__
-
-## Workflow (one-shot curl)
-Set H="Authorization: Bearer <token>"
-1. Pause so simulation does not drift while you inspect frames:
-   curl -s -H "$H" -X POST http://127.0.0.1:__PORT__/pause
-2. Send player input (single object or JSON array, returns 202 immediately):
-   curl -s -H "$H" -H "Content-Type: application/json" -X POST http://127.0.0.1:__PORT__/input -d '{"type":"key_down","key":"Right"}'
-3. Advance host frames (replies after Draw):
-   curl -s -H "$H" -X POST "http://127.0.0.1:__PORT__/step?frames=30&dt=0.0166667"
-4. Capture the current frame as PNG:
-   curl -s -H "$H" http://127.0.0.1:__PORT__/screenshot -o frame.png
-   Or save under the screenshot root:
-   curl -s -H "$H" "http://127.0.0.1:__PORT__/screenshot?path=frame.png"
-5. Release held synthetic inputs:
-   curl -s -H "$H" -H "Content-Type: application/json" -X POST http://127.0.0.1:__PORT__/input -d '{"type":"release_all"}'
-
-## Optional multi-client controls
-- Stream step, screenshot, and crash events via SSE:
-  curl -N -H "$H" http://127.0.0.1:__PORT__/events
-- Claim an exclusive driver lease (other writers get 409 Conflict; readers stay open):
-  curl -s -H "$H" -X POST http://127.0.0.1:__PORT__/driver
-  Send header: X-Driver-Token: <driverToken> on writes while the lease is held.
-- Release the lease:
-  curl -s -H "$H" -H "X-Driver-Token: <driverToken>" -X DELETE http://127.0.0.1:__PORT__/driver
-
-## Endpoints
-- GET    /llms.txt
-- GET    /stats
-- GET    /events                              (SSE: step, screenshot, crash)
-- GET    /screenshot[?path=<rel.png>&async=1] (path is confined to the screenshot root)
-- POST   /input                               (202; JSON; 409 input_disabled or driver_locked; 429 queue_full)
-- POST   /pause | /resume | /quit             (202)
-- POST   /step[?frames=<1..600>&dt=<sec>&async=1]
-- POST   /driver | DELETE /driver
-
-## Input types
-- key_down, key_up, key_tap: {"type":"key_down","key":"<KeyCode>"}
-- mouse_move: {"type":"mouse_move","x":400,"y":300}
-- mouse_down, mouse_up: {"type":"mouse_down","button":"<MouseButtonCode>"}
-- mouse_click: {"type":"mouse_click","button":"<MouseButtonCode>","x":400,"y":300}
-- mouse_scroll: {"type":"mouse_scroll","x":0,"y":1}
-- gamepad_down, gamepad_up: {"type":"gamepad_down","slot":0,"button":"<GamepadButtonCode>"}
-- gamepad_axis: {"type":"gamepad_axis","slot":0,"leftX":0,"leftY":0,"rightX":0,"rightY":0,"leftTrigger":0,"rightTrigger":0}
-- release_all: {"type":"release_all"}
-Note: a gamepad slot (0..3) is a hardware slot; mapping slots to players is game-dependent.
-
-## Valid names
-KeyCode: A..Z, D0..D9 (or 0..9), F1..F12, Up, Down, Left, Right, Space, Enter, Escape,
-  Tab, Backspace, Delete, Insert, Home, End, PageUp, PageDown, LeftShift, RightShift,
-  LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper, Grave, Minus,
-  Equal, LeftBracket, RightBracket, Backslash, Semicolon, Apostrophe, Comma, Period, Slash,
-  CapsLock, PrintScreen, ScrollLock, Pause, Menu, NumLock, Kp0..Kp9, KpDecimal, KpDivide,
-  KpMultiply, KpSubtract, KpAdd, KpEnter, KpEqual.
-MouseButtonCode: Left, Right, Middle, Extra1, Extra2, Extra3, Extra4
-GamepadButtonCode: FaceUp, FaceRight, FaceDown, FaceLeft, LeftShoulder, RightShoulder,
-  LeftTrigger, RightTrigger, LeftStick, RightStick, Select, Start, Home,
-  DPadUp, DPadRight, DPadDown, DPadLeft
-All key and button names are case-insensitive. Esc is an alias for Escape.
-Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
-
-## Rules and limits
-- Every request needs Host: 127.0.0.1:__PORT__ or localhost:__PORT__, no Origin,
-  and exactly one Authorization: Bearer <token> or X-Agent-Token: <token>.
-- JSON routes need Content-Type: application/json. Request bodies are capped at 65536 bytes.
-- Step frames: 1..600, default 1. Step dt: finite, 0 < dt <= 1.0 seconds, default 1/60.
-- Coordinates must be finite and within -1000000..1000000. Gamepad sticks range -1..1;
-  triggers range 0..1. Mouse scroll uses x and y deltas.
-- A step is N host-frame advances with a constant dt. One host frame can run zero, one,
-  or many fixed simulation updates; it is not a promise of N fixed simulation updates.
-  The fixed-step accumulator can survive between calls.
-- frame counts completed host simulation frames. Paused draws do not advance frame or
-  totalTimeMs. stepsExecuted counts host frames that actually advanced.
-- async=1 uses SSE and is best effort. The synchronous routes are the reliable path.
-  SSE has no replay; a slow subscriber can lose events. Heartbeat is a comment line.
-- With a driver lease active, writes need X-Driver-Token. Reads and screenshots do not.
-- ?path= accepts a simple relative ASCII path ending in .png. It rejects absolute paths,
-  drive and UNC paths, backslashes, colons, dot and dot-dot segments, trailing dots or
-  spaces, reserved device names, and reparse points.
-- POST /input validates the entire batch before queueing. An empty batch is invalid.
-"""
-
-    template
-      .Replace("__PORT__", string state.BoundPort)
-      .Replace("__WIDTH__", string width)
-      .Replace("__HEIGHT__", string height)
-      .Replace(
-        "__BACKEND__",
-        if isNull state.Backend then "" else state.Backend
-      )
-      .Replace(
-        "__RUNTIME__",
-        if isNull state.Runtime then "" else state.Runtime
-      )
-      .Replace("__SCREENSHOT_ROOT__", state.ScreenshotRoot)
-      .Replace("__MAX_INPUT__", string state.Options.MaxPendingInputs)
-      .Replace("__LEASE__", string state.TtlSeconds)
 
   let connectionLogResponse(conn: ConnectionState, status: int) =
     let state = conn.Server
@@ -2865,7 +3100,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       | :? ObjectDisposedException -> ()
   }
 
-  let sendJson
+  let inline sendJson
     (conn: ConnectionState, status: int, write: Utf8JsonWriter -> unit)
     : Task =
     writeBytes(
@@ -2878,15 +3113,16 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       }
     )
 
-  let sendError(conn: ConnectionState, error: AgentHttp.HttpError) : Task =
+  let inline sendError
+    (conn: ConnectionState, error: AgentHttp.HttpError)
+    : Task =
     sendJson(
       conn,
       error.Status,
-      fun writer ->
-        AgentJson.writeErrorFields(writer, error.Code, error.Message)
+      AgentJson.writeErrorFields(error.Code, error.Message)
     )
 
-  let sendErrorWith
+  let inline sendErrorWith
     (
       conn: ConnectionState,
       error: AgentHttp.HttpError,
@@ -2902,7 +3138,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       }
     )
 
-  let sendText(conn: ConnectionState, status: int, text: string) : Task =
+  let inline sendText(conn: ConnectionState, status: int, text: string) : Task =
     writeBytes(
       conn,
       {
@@ -2934,15 +3170,17 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       | :? ObjectDisposedException -> ()
   }
 
-  let sendRejection(conn: ConnectionState, rejection: HttpRejection) : Task =
+  let inline sendRejection
+    (conn: ConnectionState, rejection: HttpRejection)
+    : Task =
     match rejection.ExtraHeaders with
     | [] -> sendError(conn, rejection.Error)
     | extra -> sendErrorWith(conn, rejection.Error, extra)
 
   let cleanupConnection(conn: ConnectionState) =
-    if Interlocked.Exchange(&conn.Cleaned.contents, 1) = 0 then
+    if Interlocked.Exchange(&conn.Cleaned, 1) = 0 then
       if conn.Counted then
-        Interlocked.Decrement(&conn.Server.ActiveConnections.contents) |> ignore
+        Interlocked.Decrement(&conn.Server.ActiveConnections) |> ignore
 
       try
         conn.ReadCts.Dispose()
@@ -2959,8 +3197,9 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
   let isHostAllowed
     (state: AgentServerState, headers: Dictionary<string, string>)
     =
-    match headers.TryGetValue "Host" with
-    | true, host ->
+    let mutable host = ""
+
+    if headers.TryGetValue("Host", &host) then
       host.Equals(
         $"127.0.0.1:{state.BoundPort}",
         StringComparison.OrdinalIgnoreCase
@@ -2969,20 +3208,27 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         $"localhost:{state.BoundPort}",
         StringComparison.OrdinalIgnoreCase
       )
-    | _ -> false
+    else
+      false
 
   let isSessionAuthorized
     (state: AgentServerState, headers: Dictionary<string, string>)
     =
+    let mutable authValue = ""
+
     let auth =
-      match headers.TryGetValue "Authorization" with
-      | true, value -> Some value
-      | _ -> None
+      if headers.TryGetValue("Authorization", &authValue) then
+        Some authValue
+      else
+        None
+
+    let mutable agentValue = ""
 
     let agentHeader =
-      match headers.TryGetValue "X-Agent-Token" with
-      | true, value -> Some value
-      | _ -> None
+      if headers.TryGetValue("X-Agent-Token", &agentValue) then
+        Some agentValue
+      else
+        None
 
     let supplied =
       match auth, agentHeader with
@@ -2991,7 +3237,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           Some(value.Substring("Bearer ".Length))
         else
           None
-      | None, Some value when value.Length > 0 -> Some value
+      | None, Some value -> if value.Length > 0 then Some value else None
       | _ -> None
 
     match supplied with
@@ -3005,65 +3251,94 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       )
     | None -> false
 
-  let validateRequestHead
-    (state: AgentServerState, request: AgentHttp.RequestHead, extra: byte[])
-    : HttpRejection option =
-    let hostOk = isHostAllowed(state, request.Headers)
-    let sessionOk = isSessionAuthorized(state, request.Headers)
+  let isPublicRoute(request: AgentHttp.RequestHead) =
+    request.Method = "GET" && request.Path = "/llms.txt"
 
-    if not hostOk then
-      Some {
-        Error =
+  let rejection(error: AgentHttp.HttpError) : HttpRejection = {
+    Error = error
+    ExtraHeaders = []
+  }
+
+  let hostRejection
+    (state: AgentServerState, request: AgentHttp.RequestHead)
+    : HttpRejection option =
+    if isHostAllowed(state, request.Headers) then
+      None
+    else
+      Some(
+        rejection(
           AgentHttp.error(403, "forbidden", "Invalid or missing Host header.")
-        ExtraHeaders = []
-      }
-    elif request.Headers.ContainsKey "Origin" then
-      Some {
-        Error =
+        )
+      )
+
+  let originRejection(request: AgentHttp.RequestHead) : HttpRejection option =
+    if request.Headers.ContainsKey "Origin" then
+      Some(
+        rejection(
           AgentHttp.error(403, "forbidden", "Origin header is not allowed.")
-        ExtraHeaders = []
-      }
-    elif not sessionOk then
-      Some {
-        Error =
+        )
+      )
+    else
+      None
+
+  let sessionRejection
+    (state: AgentServerState, request: AgentHttp.RequestHead)
+    : HttpRejection option =
+    if isPublicRoute request || isSessionAuthorized(state, request.Headers) then
+      None
+    else
+      Some(
+        rejection(
           AgentHttp.error(
             401,
             "unauthorized",
             "Missing or invalid session token."
           )
-        ExtraHeaders = []
-      }
-    elif Volatile.Read(&state.ShuttingDown.contents) <> 0 then
-      Some {
-        Error =
+        )
+      )
+
+  let shutdownRejection(state: AgentServerState) : HttpRejection option =
+    if Volatile.Read(&state.ShuttingDown) <> 0 then
+      Some(
+        rejection(
           AgentHttp.error(
             503,
             "shutting_down",
             "The agent server is shutting down."
           )
-        ExtraHeaders = []
-      }
-    elif extra.Length > 0 && request.ContentLength = 0 then
-      Some {
-        Error =
+        )
+      )
+    else
+      None
+
+  let framingRejection
+    (request: AgentHttp.RequestHead, extra: byte[])
+    : HttpRejection option =
+    if extra.Length > 0 && request.ContentLength = 0 then
+      Some(
+        rejection(
           AgentHttp.error(
             400,
             "bad_request",
             "Pipelined requests are not supported."
           )
-        ExtraHeaders = []
-      }
+        )
+      )
     elif request.Method = "GET" && request.ContentLength > 0 then
-      Some {
-        Error =
+      Some(
+        rejection(
           AgentHttp.error(
             400,
             "bad_request",
             "GET requests must not have a request body."
           )
-        ExtraHeaders = []
-      }
-    elif
+        )
+      )
+    else
+      None
+
+  let methodRejection(request: AgentHttp.RequestHead) : HttpRejection option =
+    if
       request.Method = "CONNECT"
       || (request.Method <> "GET"
           && request.Method <> "POST"
@@ -3076,6 +3351,16 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       }
     else
       None
+
+  let validateRequestHead
+    (state: AgentServerState, request: AgentHttp.RequestHead, extra: byte[])
+    : HttpRejection option =
+    hostRejection(state, request)
+    |> Option.orElseWith(fun () -> originRejection request)
+    |> Option.orElseWith(fun () -> sessionRejection(state, request))
+    |> Option.orElseWith(fun () -> shutdownRejection state)
+    |> Option.orElseWith(fun () -> framingRejection(request, extra))
+    |> Option.orElseWith(fun () -> methodRejection request)
 
   let allowedMethods(path: string) : string[] voption =
     match path with
@@ -3092,13 +3377,19 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     | _ -> ValueNone
 
   let driverTokenFromHeaders(headers: Dictionary<string, string>) =
-    match headers.TryGetValue "X-Driver-Token" with
-    | true, value when value.Length > 0 -> Some value
-    | _ -> None
+    let mutable value = ""
+
+    if headers.TryGetValue("X-Driver-Token", &value) && value.Length > 0 then
+      Some value
+    else
+      None
 
   let isJsonContentType(headers: Dictionary<string, string>) =
-    match headers.TryGetValue "Content-Type" with
-    | true, value ->
+    let mutable value = ""
+
+    if not(headers.TryGetValue("Content-Type", &value)) then
+      false
+    else
       let separator = value.IndexOf ';'
 
       let mediaType =
@@ -3109,7 +3400,6 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           .Trim()
 
       mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
-    | _ -> false
 
   let readRequestBody
     (ctx: RequestContext)
@@ -3129,8 +3419,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         Extra = ctx.Extra
         Length = request.ContentLength
         Token = conn.ReadCts.Token
-        IsShuttingDown =
-          fun () -> Volatile.Read(&conn.Server.ShuttingDown.contents) <> 0
+        IsShuttingDown = fun () -> Volatile.Read(&conn.Server.ShuttingDown) <> 0
       }
 
     conn.ReadCts.CancelAfter(Timeout.Infinite)
@@ -3142,13 +3431,13 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     let mutable retry = true
 
     while retry do
-      let current = Volatile.Read(&state.ActiveShotWaiters.contents)
+      let current = Volatile.Read(&state.ActiveShotWaiters)
 
       if current >= 64 then
         retry <- false
       elif
         Interlocked.CompareExchange(
-          &state.ActiveShotWaiters.contents,
+          &state.ActiveShotWaiters,
           current + 1,
           current
         )
@@ -3212,7 +3501,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
   let tryStartStep
     (state: AgentServerState, query: StepQuery)
     : Result<StepRequest, AgentHttp.HttpError> =
-    if Interlocked.CompareExchange(&state.StepInFlight.contents, 1, 0) <> 0 then
+    if Interlocked.CompareExchange(&state.StepInFlight, 1, 0) <> 0 then
       Error(
         AgentHttp.error(
           409,
@@ -3225,16 +3514,16 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
 
       let request = new StepRequest(id, query.Frames, query.Dt, query.IsAsync)
 
-      Interlocked.Exchange(&state.ActiveStep.contents, request) |> ignore
+      Interlocked.Exchange(&state.ActiveStep, request) |> ignore
 
       if enqueueControl(state, AgentControlMsg.Step request) then
         Ok request
       else
         if request.TryComplete() then
-          Interlocked.Exchange(&state.StepInFlight.contents, 0) |> ignore
+          Interlocked.Exchange(&state.StepInFlight, 0) |> ignore
 
           Interlocked.CompareExchange(
-            &state.ActiveStep.contents,
+            &state.ActiveStep,
             Unchecked.defaultof<StepRequest>,
             request
           )
@@ -3277,20 +3566,20 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
   }
 
   let handleLlmsTxt(ctx: RequestContext) : Task =
-    sendText(ctx.Connection, 200, buildLlmsText ctx.Connection.Server)
+    sendText(ctx.Connection, 200, AgentDiscovery.llmsText)
 
   let readStats(state: AgentServerState) : AgentStatsSnapshot =
-    let frame = Volatile.Read(&state.StatFrame.contents)
+    let frame = Volatile.Read(&state.StatFrame)
 
     let totalTimeMs =
-      float(Volatile.Read(&state.StatTotalTicks.contents))
+      float(Volatile.Read(&state.StatTotalTicks))
       / float TimeSpan.TicksPerMillisecond
 
-    let paused = Volatile.Read(&state.StatPaused.contents) <> 0
-    let width = Volatile.Read(&state.StatWidth.contents)
-    let height = Volatile.Read(&state.StatHeight.contents)
-    let inFlight = Volatile.Read(&state.StepInFlight.contents) <> 0
-    let profilerBox = Volatile.Read(&state.LatestProfilerBox.contents)
+    let paused = Volatile.Read(&state.StatPaused) <> 0
+    let width = Volatile.Read(&state.StatWidth)
+    let height = Volatile.Read(&state.StatHeight)
+    let inFlight = Volatile.Read(&state.StepInFlight) <> 0
+    let profilerBox = Volatile.Read(&state.LatestProfilerBox)
 
     let profiler =
       if isNull profilerBox then
@@ -3311,35 +3600,60 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
   let handleStats(ctx: RequestContext) : Task =
     let stats = readStats ctx.Connection.Server
 
-    sendJson(
-      ctx.Connection,
-      200,
-      fun writer -> AgentJson.writeStats(writer, stats)
-    )
+    sendJson(ctx.Connection, 200, AgentJson.writeStats stats)
+
+  let awaitReply
+    (reply: Task<'T>, timeout: TimeSpan, ct: CancellationToken)
+    : Task<'T voption> = task {
+    try
+      let! value = reply.WaitAsync(timeout, ct)
+      return ValueSome value
+    with
+    | :? TimeoutException -> return ValueNone
+    | :? OperationCanceledException -> return ValueNone
+  }
+
+  let screenshotFailureError(failure: AgentFailure) =
+    match failure with
+    | AgentFailure.ShuttingDown
+    | AgentFailure.GameExited ->
+      AgentHttp.error(
+        503,
+        "shutting_down",
+        "The game stopped before the screenshot completed."
+      )
+    | _ ->
+      AgentHttp.error(500, "screenshot_failed", AgentFailure.message failure)
+
+  let screenshotPngResponse
+    (image: ScreenshotFile)
+    : AgentHttp.HttpResponseSpec = {
+    Status = 200
+    ContentType = "image/png"
+    Extra = [
+      "X-Mibo-Frame", string image.Frame
+      "X-Mibo-Width", string image.Width
+      "X-Mibo-Height", string image.Height
+    ]
+    Body = image.Png
+  }
 
   let handleSyncScreenshot
     (conn: ConnectionState, waiter: ScreenshotWaiter)
     : Task = task {
     let state = conn.Server
 
-    let! replyOption = task {
-      try
-        let! reply =
-          waiter.Completion.Task.WaitAsync(
-            TimeSpan.FromSeconds 60.0,
-            state.ShutdownCts.Token
-          )
-
-        return ValueSome reply
-      with
-      | :? TimeoutException -> return ValueNone
-      | :? OperationCanceledException -> return ValueNone
-    }
+    let! replyOption =
+      awaitReply(
+        waiter.Completion.Task,
+        TimeSpan.FromSeconds 60.0,
+        state.ShutdownCts.Token
+      )
 
     match replyOption with
     | ValueNone ->
       if waiter.TryComplete() then
-        Interlocked.Decrement(&state.ActiveShotWaiters.contents) |> ignore
+        Interlocked.Decrement(&state.ActiveShotWaiters) |> ignore
 
       if not state.ShutdownCts.IsCancellationRequested then
         do!
@@ -3352,28 +3666,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
             )
           )
     | ValueSome(ScreenshotError failure) ->
-      match failure with
-      | AgentFailure.ShuttingDown
-      | AgentFailure.GameExited ->
-        do!
-          sendError(
-            conn,
-            AgentHttp.error(
-              503,
-              "shutting_down",
-              "The game stopped before the screenshot completed."
-            )
-          )
-      | _ ->
-        do!
-          sendError(
-            conn,
-            AgentHttp.error(
-              500,
-              "screenshot_failed",
-              AgentFailure.message failure
-            )
-          )
+      do! sendError(conn, screenshotFailureError failure)
     | ValueSome(ScreenshotOk image) ->
       match image.Path with
       | ValueSome fullPath ->
@@ -3381,40 +3674,22 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           sendJson(
             conn,
             200,
-            fun writer ->
-              AgentJson.writeScreenshotResult(
-                writer,
-                {
-                  Id = waiter.Id
-                  Path = fullPath
-                  Frame = image.Frame
-                  Width = image.Width
-                  Height = image.Height
-                }
-              )
-          )
-      | ValueNone ->
-        do!
-          writeBytes(
-            conn,
-            {
-              Status = 200
-              ContentType = "image/png"
-              Extra = [
-                "X-Mibo-Frame", string image.Frame
-                "X-Mibo-Width", string image.Width
-                "X-Mibo-Height", string image.Height
-              ]
-              Body = image.Png
+            AgentJson.writeScreenshotResult {
+              Id = waiter.Id
+              Path = fullPath
+              Frame = image.Frame
+              Width = image.Width
+              Height = image.Height
             }
           )
+      | ValueNone -> do! writeBytes(conn, screenshotPngResponse image)
   }
 
   let handleScreenshot(ctx: RequestContext) : Task = task {
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3437,12 +3712,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
             )
         | Some waiter ->
           if screenshot.IsAsync then
-            do!
-              sendJson(
-                conn,
-                202,
-                fun writer -> AgentJson.writeAccepted(writer, waiter.Id)
-              )
+            do! sendJson(conn, 202, AgentJson.writeAccepted waiter.Id)
           else
             do! handleSyncScreenshot(conn, waiter)
   }
@@ -3451,7 +3721,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3461,8 +3731,8 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       match tryRegisterSse state with
       | None ->
         if
-          Volatile.Read(&state.SseClosed.contents) <> 0
-          || Volatile.Read(&state.ShuttingDown.contents) <> 0
+          Volatile.Read(&state.SseClosed) <> 0
+          || Volatile.Read(&state.ShuttingDown) <> 0
         then
           do!
             sendError(
@@ -3501,11 +3771,60 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           unregisterSse(state, subscriber)
   }
 
+  let dispatchInput(ctx: RequestContext, operations: InputOverlayOp[]) : Task =
+    task {
+      let conn = ctx.Connection
+      let state = conn.Server
+
+      match state.Overlay with
+      | ValueSome overlay ->
+        if overlay.TryEnqueue operations then
+          refreshWriteLease(state, ctx.DriverToken)
+          do! sendJson(conn, 202, AgentJson.writeOkFields)
+        else
+          do!
+            sendError(
+              conn,
+              AgentHttp.error(429, "queue_full", "The input queue is full.")
+            )
+      | ValueNone ->
+        do!
+          sendError(
+            conn,
+            AgentHttp.error(
+              409,
+              "input_disabled",
+              "Input is disabled. The game was not started with input."
+            )
+          )
+    }
+
+  let handleInputBody(ctx: RequestContext) : Task = task {
+    let conn = ctx.Connection
+    let! bodyResult = readRequestBody ctx
+
+    match bodyResult with
+    | Error error -> do! sendError(conn, error)
+    | Ok body ->
+      match AgentInput.parse body with
+      | Error inputError ->
+        do!
+          sendError(
+            conn,
+            AgentHttp.error(
+              400,
+              "invalid_input",
+              AgentInputError.message inputError
+            )
+          )
+      | Ok operations -> do! dispatchInput(ctx, operations)
+  }
+
   let handleInput(ctx: RequestContext) : Task = task {
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3548,51 +3867,14 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           AgentHttp.error(400, "invalid_input", "The request body is required.")
         )
     else
-      let! bodyResult = readRequestBody ctx
-
-      match bodyResult with
-      | Error error -> do! sendError(conn, error)
-      | Ok body ->
-        match AgentInput.parse body with
-        | Error inputError ->
-          do!
-            sendError(
-              conn,
-              AgentHttp.error(
-                400,
-                "invalid_input",
-                AgentInputError.message inputError
-              )
-            )
-        | Ok operations ->
-          match state.Overlay with
-          | ValueSome overlay ->
-            if overlay.TryEnqueue operations then
-              refreshWriteLease(state, ctx.DriverToken)
-              do! sendJson(conn, 202, AgentJson.writeOkFields)
-            else
-              do!
-                sendError(
-                  conn,
-                  AgentHttp.error(429, "queue_full", "The input queue is full.")
-                )
-          | ValueNone ->
-            do!
-              sendError(
-                conn,
-                AgentHttp.error(
-                  409,
-                  "input_disabled",
-                  "Input is disabled. The game was not started with input."
-                )
-              )
+      do! handleInputBody ctx
   }
 
   let handlePauseResume(ctx: RequestContext) : Task = task {
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3636,30 +3918,40 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           )
   }
 
+  let stepFailureError(failure: AgentFailure) =
+    match failure with
+    | AgentFailure.ShuttingDown
+    | AgentFailure.GameExited ->
+      AgentHttp.error(
+        503,
+        "shutting_down",
+        "The game stopped before the step completed."
+      )
+    | AgentFailure.StepInProgress ->
+      AgentHttp.error(
+        409,
+        "step_in_progress",
+        "A step request is already in progress."
+      )
+    | _ -> AgentHttp.error(500, "step_failed", AgentFailure.message failure)
+
   let handleSyncStep(conn: ConnectionState, request: StepRequest) : Task = task {
     let state = conn.Server
 
-    let! replyOption = task {
-      try
-        let! reply =
-          request.Completion.Task.WaitAsync(
-            TimeSpan.FromSeconds 120.0,
-            state.ShutdownCts.Token
-          )
-
-        return ValueSome reply
-      with
-      | :? TimeoutException -> return ValueNone
-      | :? OperationCanceledException -> return ValueNone
-    }
+    let! replyOption =
+      awaitReply(
+        request.Completion.Task,
+        TimeSpan.FromSeconds 120.0,
+        state.ShutdownCts.Token
+      )
 
     match replyOption with
     | ValueNone ->
       if request.TryComplete() then
-        Interlocked.Exchange(&state.StepInFlight.contents, 0) |> ignore
+        Interlocked.Exchange(&state.StepInFlight, 0) |> ignore
 
         Interlocked.CompareExchange(
-          &state.ActiveStep.contents,
+          &state.ActiveStep,
           Unchecked.defaultof<StepRequest>,
           request
         )
@@ -3676,48 +3968,16 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
             )
           )
     | ValueSome(StepError failure) ->
-      match failure with
-      | AgentFailure.ShuttingDown
-      | AgentFailure.GameExited ->
-        do!
-          sendError(
-            conn,
-            AgentHttp.error(
-              503,
-              "shutting_down",
-              "The game stopped before the step completed."
-            )
-          )
-      | AgentFailure.StepInProgress ->
-        do!
-          sendError(
-            conn,
-            AgentHttp.error(
-              409,
-              "step_in_progress",
-              "A step request is already in progress."
-            )
-          )
-      | _ ->
-        do!
-          sendError(
-            conn,
-            AgentHttp.error(500, "step_failed", AgentFailure.message failure)
-          )
+      do! sendError(conn, stepFailureError failure)
     | ValueSome(StepOk result) ->
-      do!
-        sendJson(
-          conn,
-          200,
-          fun writer -> AgentJson.writeStepResult(writer, request.Id, result)
-        )
+      do! sendJson(conn, 200, AgentJson.writeStepResult(request.Id, result))
   }
 
   let handleStep(ctx: RequestContext) : Task = task {
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3758,12 +4018,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           refreshWriteLease(state, ctx.DriverToken)
 
           if stepQuery.IsAsync then
-            do!
-              sendJson(
-                conn,
-                202,
-                fun writer -> AgentJson.writeAccepted(writer, request.Id)
-              )
+            do! sendJson(conn, 202, AgentJson.writeAccepted request.Id)
           else
             do! handleSyncStep(conn, request)
   }
@@ -3793,7 +4048,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
           )
         )
     else
-      Volatile.Write(&state.QuitRequested.contents, 1)
+      Volatile.Write(&state.QuitRequested, 1)
       refreshWriteLease(state, ctx.DriverToken)
       do! sendJson(conn, 202, AgentJson.writeOkFields)
   }
@@ -3802,7 +4057,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3822,12 +4077,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       match claimDriver(state, ctx.DriverToken) with
       | Some claimed ->
         do!
-          sendJson(
-            conn,
-            200,
-            fun writer ->
-              AgentJson.writeDriver(writer, claimed, state.TtlSeconds)
-          )
+          sendJson(conn, 200, AgentJson.writeDriver(claimed, state.TtlSeconds))
       | None ->
         do!
           sendError(
@@ -3844,7 +4094,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     let conn = ctx.Connection
     let state = conn.Server
 
-    if Volatile.Read(&state.QuitRequested.contents) <> 0 then
+    if Volatile.Read(&state.QuitRequested) <> 0 then
       do!
         sendError(
           conn,
@@ -3893,6 +4143,32 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         AgentHttp.error(404, "not_found", "Route not found.")
       )
 
+  let dispatchQuery
+    (
+      conn: ConnectionState,
+      request: AgentHttp.RequestHead,
+      block: AgentHttp.HeaderBlock
+    ) : Task = task {
+    match AgentQuery.parse request.Query with
+    | Error error ->
+      do!
+        sendError(
+          conn,
+          AgentHttp.error(400, "invalid_query", AgentQueryError.message error)
+        )
+    | Ok query ->
+      let ctx: RequestContext = {
+        Connection = conn
+        Request = request
+        Query = query
+        DriverToken = driverTokenFromHeaders request.Headers
+        IsJsonContentType = isJsonContentType request.Headers
+        Extra = block.Extra
+      }
+
+      do! dispatchRequest ctx
+  }
+
   let handleParsedHead
     (
       conn: ConnectionState,
@@ -3921,52 +4197,111 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
               [ "Allow", String.concat ", " methods ]
             )
         else
-          match AgentQuery.parse request.Query with
-          | Error error ->
-            do!
-              sendError(
-                conn,
-                AgentHttp.error(
-                  400,
-                  "invalid_query",
-                  AgentQueryError.message error
-                )
-              )
-          | Ok query ->
-            let ctx: RequestContext = {
-              Connection = conn
-              Request = request
-              Query = query
-              DriverToken = driverTokenFromHeaders request.Headers
-              IsJsonContentType = isJsonContentType request.Headers
-              Extra = block.Extra
-            }
+          do! dispatchQuery(conn, request, block)
+  }
 
-            do! dispatchRequest ctx
+  let createConnection
+    (
+      state: AgentServerState,
+      client: TcpClient,
+      readCts: CancellationTokenSource
+    ) : ConnectionState = {
+    Client = client
+    Stream = null
+    Server = state
+    ReadCts = readCts
+    LogMethod = ""
+    LogPath = ""
+    ResponseStarted = false
+    Logged = false
+    Counted = false
+    Cleaned = 0
+  }
+
+  let headerReadError
+    (error: AgentHttp.HeaderReadError)
+    : AgentHttp.HttpError option =
+    match error with
+    | AgentHttp.HeaderReadError.NoRequest
+    | AgentHttp.HeaderReadError.Canceled -> None
+    | AgentHttp.HeaderReadError.TooLarge ->
+      Some(
+        AgentHttp.error(
+          413,
+          "headers_too_large",
+          "Request headers exceed 8192 bytes."
+        )
+      )
+    | AgentHttp.HeaderReadError.TimedOut ->
+      Some(
+        AgentHttp.error(
+          408,
+          "request_timeout",
+          "Timed out while reading request headers."
+        )
+      )
+    | AgentHttp.HeaderReadError.Incomplete ->
+      Some(
+        AgentHttp.error(
+          400,
+          "bad_request",
+          "The request ended before the headers were complete."
+        )
+      )
+    | AgentHttp.HeaderReadError.Malformed ->
+      Some(
+        AgentHttp.error(400, "bad_request", "Bare line feed is not allowed.")
+      )
+
+  let sendInternalError(conn: ConnectionState) : Task = task {
+    try
+      do!
+        writeBytes(
+          conn,
+          {
+            Status = 500
+            ContentType = "application/json; charset=utf-8"
+            Extra = []
+            Body =
+              AgentJson.errorBytes("internal_error", "Internal server error.")
+          }
+        )
+    with
+    | :? OperationCanceledException
+    | :? IOException
+    | :? SocketException
+    | :? ObjectDisposedException -> ()
+  }
+
+  let handleHeadResult
+    (conn: ConnectionState)
+    (headResult: Result<AgentHttp.HeaderBlock, AgentHttp.HeaderReadError>)
+    : Task = task {
+    match headResult with
+    | Error readError ->
+      match headerReadError readError with
+      | Some httpError -> do! sendError(conn, httpError)
+      | None -> ()
+    | Ok block ->
+      match AgentHttp.parseHead block.Bytes with
+      | Error err -> do! sendError(conn, err)
+      | Ok request ->
+        conn.LogMethod <- request.Method
+        conn.LogPath <- request.Path
+        do! handleParsedHead(conn, request, block)
   }
 
   let handleConnection(state: AgentServerState, client: TcpClient) : Task = task {
     let readCts =
       CancellationTokenSource.CreateLinkedTokenSource(state.ShutdownCts.Token)
 
-    let conn: ConnectionState = {
-      Client = client
-      Stream = null
-      Server = state
-      ReadCts = readCts
-      LogMethod = ""
-      LogPath = ""
-      ResponseStarted = false
-      Logged = false
-      Counted = false
-      Cleaned = ref 0
-    }
+    let conn = createConnection(state, client, readCts)
 
     try
       try
         conn.Stream <- client.GetStream()
         client.NoDelay <- true
-        let active = Interlocked.Increment(&state.ActiveConnections.contents)
+        let active = Interlocked.Increment(&state.ActiveConnections)
         conn.Counted <- true
 
         if active > 64 then
@@ -3979,7 +4314,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
                 "Too many active connections."
               )
             )
-        elif Volatile.Read(&state.ShuttingDown.contents) <> 0 then
+        elif Volatile.Read(&state.ShuttingDown) <> 0 then
           do!
             sendError(
               conn,
@@ -3996,61 +4331,11 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
             AgentHttp.readHeaderBlock(
               conn.Stream,
               readCts.Token,
-              fun () -> Volatile.Read(&state.ShuttingDown.contents) <> 0
+              fun () -> Volatile.Read(&state.ShuttingDown) <> 0
             )
 
           readCts.CancelAfter(Timeout.Infinite)
-
-          match headResult with
-          | Error AgentHttp.HeaderReadError.NoRequest -> ()
-          | Error AgentHttp.HeaderReadError.TooLarge ->
-            do!
-              sendError(
-                conn,
-                AgentHttp.error(
-                  413,
-                  "headers_too_large",
-                  "Request headers exceed 8192 bytes."
-                )
-              )
-          | Error AgentHttp.HeaderReadError.TimedOut ->
-            do!
-              sendError(
-                conn,
-                AgentHttp.error(
-                  408,
-                  "request_timeout",
-                  "Timed out while reading request headers."
-                )
-              )
-          | Error AgentHttp.HeaderReadError.Incomplete ->
-            do!
-              sendError(
-                conn,
-                AgentHttp.error(
-                  400,
-                  "bad_request",
-                  "The request ended before the headers were complete."
-                )
-              )
-          | Error AgentHttp.HeaderReadError.Malformed ->
-            do!
-              sendError(
-                conn,
-                AgentHttp.error(
-                  400,
-                  "bad_request",
-                  "Bare line feed is not allowed."
-                )
-              )
-          | Error AgentHttp.HeaderReadError.Canceled -> ()
-          | Ok block ->
-            match AgentHttp.parseHead block.Bytes with
-            | Error err -> do! sendError(conn, err)
-            | Ok request ->
-              conn.LogMethod <- request.Method
-              conn.LogPath <- request.Path
-              do! handleParsedHead(conn, request, block)
+          do! handleHeadResult conn headResult
       with
       | :? OperationCanceledException -> ()
       | :? IOException -> ()
@@ -4064,26 +4349,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         )
 
         if not conn.ResponseStarted && not(isNull conn.Stream) then
-          try
-            do!
-              writeBytes(
-                conn,
-                {
-                  Status = 500
-                  ContentType = "application/json; charset=utf-8"
-                  Extra = []
-                  Body =
-                    AgentJson.errorBytes(
-                      "internal_error",
-                      "Internal server error."
-                    )
-                }
-              )
-          with
-          | :? OperationCanceledException
-          | :? IOException
-          | :? SocketException
-          | :? ObjectDisposedException -> ()
+          do! sendInternalError conn
     finally
       cleanupConnection conn
   }
@@ -4096,22 +4362,35 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         let! client =
           state.Listener.AcceptTcpClientAsync(state.ShutdownCts.Token).AsTask()
 
-        let id = Interlocked.Increment(&state.NextConnectionId.contents)
+        let id = Interlocked.Increment(&state.NextConnectionId)
 
-        let handler =
-          Task.Run(Func<Task>(fun () -> handleConnection(state, client)))
+        if state.ShutdownCts.IsCancellationRequested then
+          client.Close()
+        else
+          let handler =
+            Async.StartAsTask(
+              async {
+                try
+                  do! handleConnection(state, client) |> Async.AwaitTask
+                finally
+                  client.Close()
+              },
+              cancellationToken = state.ShutdownCts.Token
+            )
 
-        state.Connections[id] <- handler
+          state.Connections[id] <- handler
 
-        handler.ContinueWith(fun (_: Task) ->
-          state.Connections.TryRemove id |> ignore)
-        |> ignore
+          handler.ContinueWith(
+            (fun (_: Task) -> state.Connections.TryRemove id |> ignore),
+            TaskScheduler.Default
+          )
+          |> ignore
       with
       | :? OperationCanceledException -> running <- false
       | :? ObjectDisposedException -> running <- false
       | :? SocketException -> running <- false
       | ex ->
-        if Volatile.Read(&state.ShuttingDown.contents) = 0 then
+        if Volatile.Read(&state.ShuttingDown) = 0 then
           log(
             state,
             AgentLogLevel.Warning,
@@ -4125,8 +4404,8 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
 
   let startListening(state: AgentServerState) =
     if
-      Interlocked.Exchange(&state.Started.contents, 1) = 0
-      && Volatile.Read(&state.Disposed.contents) = 0
+      Interlocked.Exchange(&state.Started, 1) = 0
+      && Volatile.Read(&state.Disposed) = 0
     then
       log(
         state,
@@ -4137,36 +4416,35 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       acceptLoop state |> ignore
 
   let updateStats(state: AgentServerState, stats: AgentFrameStats) =
-    Volatile.Write(&state.StatFrame.contents, stats.Frame)
+    Volatile.Write(&state.StatFrame, stats.Frame)
 
-    Volatile.Write(&state.StatTotalTicks.contents, stats.TotalTime.Ticks)
+    Volatile.Write(&state.StatTotalTicks, stats.TotalTime.Ticks)
 
-    Volatile.Write(&state.StatPaused.contents, if stats.Paused then 1 else 0)
+    Volatile.Write(&state.StatPaused, if stats.Paused then 1 else 0)
 
-    Volatile.Write(&state.StatWidth.contents, stats.Width)
-    Volatile.Write(&state.StatHeight.contents, stats.Height)
+    Volatile.Write(&state.StatWidth, stats.Width)
+    Volatile.Write(&state.StatHeight, stats.Height)
 
     let changed =
-      match state.LatestProfilerValue.Value, stats.Profiler with
+      match state.LatestProfilerValue, stats.Profiler with
       | ValueNone, ValueNone -> false
       | ValueSome previous, ValueSome current ->
         not(FrameStatsCompare.equal(previous, current))
       | _ -> true
 
     if changed then
-      state.LatestProfilerValue.Value <- stats.Profiler
+      state.LatestProfilerValue <- stats.Profiler
 
       match stats.Profiler with
       | ValueSome profiler ->
-        Volatile.Write(&state.LatestProfilerBox.contents, box profiler)
-      | ValueNone ->
-        Volatile.Write(&state.LatestProfilerBox.contents, (null: obj))
+        Volatile.Write(&state.LatestProfilerBox, box profiler)
+      | ValueNone -> Volatile.Write(&state.LatestProfilerBox, (null: obj))
 
   let tryDequeueControl(state: AgentServerState) : AgentControlMsg voption =
     let mutable message = Unchecked.defaultof<AgentControlMsg>
 
     if state.ControlQueue.TryDequeue(&message) then
-      Interlocked.Decrement(&state.PendingControl.contents) |> ignore
+      Interlocked.Decrement(&state.PendingControl) |> ignore
       ValueSome message
     else
       ValueNone
@@ -4186,10 +4464,43 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
 
     count
 
+  let failPendingWork(state: AgentServerState) =
+    let pendingShots = ResizeArray<ScreenshotWaiter>()
+    let mutable waiter = Unchecked.defaultof<ScreenshotWaiter>
+
+    while state.ShotWaiters.TryDequeue(&waiter) do
+      if not(isNull waiter) then
+        pendingShots.Add waiter
+
+    failScreenshots(state, pendingShots, "shutting_down")
+    let active = Volatile.Read(&state.ActiveStep)
+
+    if not(isNull active) then
+      failStep(state, active, "shutting_down")
+
+    let mutable message = Unchecked.defaultof<AgentControlMsg>
+
+    while state.ControlQueue.TryDequeue(&message) do
+      match message with
+      | AgentControlMsg.Step request ->
+        failStep(state, request, "shutting_down")
+      | _ -> ()
+
+    Interlocked.Exchange(&state.PendingControl, 0) |> ignore
+
+  let waitForConnections(state: AgentServerState) =
+    try
+      let tasks = state.Connections.Values |> Seq.toArray
+
+      if tasks.Length > 0 then
+        Task.WaitAll(tasks, 500) |> ignore
+    with :? AggregateException ->
+      ()
+
   let dispose(state: AgentServerState) =
-    if Interlocked.Exchange(&state.Disposed.contents, 1) = 0 then
-      Volatile.Write(&state.ShuttingDown.contents, 1)
-      Volatile.Write(&state.SseClosed.contents, 1)
+    if Interlocked.Exchange(&state.Disposed, 1) = 0 then
+      Volatile.Write(&state.ShuttingDown, 1)
+      Volatile.Write(&state.SseClosed, 1)
 
       try
         state.Listener.Stop()
@@ -4206,36 +4517,8 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       for entry in state.Subscribers do
         entry.Value.Channel.Writer.TryComplete() |> ignore
 
-      let pendingShots = ResizeArray<ScreenshotWaiter>()
-      let mutable waiter = Unchecked.defaultof<ScreenshotWaiter>
-
-      while state.ShotWaiters.TryDequeue(&waiter) do
-        if not(isNull waiter) then
-          pendingShots.Add waiter
-
-      failScreenshots(state, pendingShots, "shutting_down")
-      let active = Volatile.Read(&state.ActiveStep.contents)
-
-      if not(isNull active) then
-        failStep(state, active, "shutting_down")
-
-      let mutable message = Unchecked.defaultof<AgentControlMsg>
-
-      while state.ControlQueue.TryDequeue(&message) do
-        match message with
-        | AgentControlMsg.Step request ->
-          failStep(state, request, "shutting_down")
-        | _ -> ()
-
-      Interlocked.Exchange(&state.PendingControl.contents, 0) |> ignore
-
-      try
-        let tasks = state.Connections.Values |> Seq.toArray
-
-        if tasks.Length > 0 then
-          Task.WaitAll(tasks, 500) |> ignore
-      with :? AggregateException ->
-        ()
+      failPendingWork state
+      waitForConnections state
 
       for entry in state.Subscribers do
         entry.Value.Done.TrySetResult() |> ignore
@@ -4247,11 +4530,50 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
 
       log(state, AgentLogLevel.Info, "[Mibo.Agent] Stopped")
 
+  let bindPort(port: int) =
+    let candidate = new TcpListener(IPAddress.Loopback, port)
+
+    try
+      candidate.Start()
+      candidate
+    with :? SocketException ->
+      try
+        candidate.Stop()
+      with
+      | :? SocketException
+      | :? ObjectDisposedException -> ()
+
+      reraise()
+
+  let bindListener(options: AgentOptions) =
+    match options.Port with
+    | ValueSome 0 -> bindPort 0
+    | ValueSome port -> bindPort port
+    | ValueNone ->
+      try
+        bindPort 17420
+      with :? SocketException as ex ->
+        if ex.SocketErrorCode = SocketError.AddressAlreadyInUse then
+          bindPort 0
+        else
+          reraise()
+
+  let resolveScreenshotRoot(options: AgentOptions) =
+    let resolved =
+      match options.ScreenshotRoot with
+      | ValueSome root -> root
+      | ValueNone ->
+        Path.Combine(
+          Path.GetTempPath(),
+          "mibo-agent",
+          string Environment.ProcessId
+        )
+
+    Path.TrimEndingDirectorySeparator(Path.GetFullPath resolved)
+
   let createState(args: AgentServerArgs) : AgentServerState =
     let options = args.Options
     let overlay = args.Overlay
-    let backend = args.Backend
-    let runtime = args.Runtime
 
     match AgentOptions.validate options with
     | Error errors ->
@@ -4260,31 +4582,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         (errors |> List.map AgentOptions.errorMessage |> String.concat " ")
     | Ok() -> ()
 
-    let bindPort(port: int) =
-      let candidate = new TcpListener(IPAddress.Loopback, port)
-
-      try
-        candidate.Start()
-        candidate
-      with :? SocketException ->
-        try
-          candidate.Stop()
-        with
-        | :? SocketException
-        | :? ObjectDisposedException -> ()
-
-        reraise()
-
-    let listener =
-      match options.Port with
-      | ValueSome 0 -> bindPort 0
-      | ValueSome port -> bindPort port
-      | ValueNone ->
-        try
-          bindPort 17420
-        with :? SocketException as ex when
-            ex.SocketErrorCode = SocketError.AddressAlreadyInUse ->
-          bindPort 0
+    let listener = bindListener options
 
     let boundPort =
       match listener.LocalEndpoint with
@@ -4295,18 +4593,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     let tokenBytes = Encoding.UTF8.GetBytes token
     let baseUrl = $"http://127.0.0.1:{boundPort}"
 
-    let screenshotRoot =
-      let resolved =
-        match options.ScreenshotRoot with
-        | ValueSome root -> root
-        | ValueNone ->
-          Path.Combine(
-            Path.GetTempPath(),
-            "mibo-agent",
-            string Environment.ProcessId
-          )
-
-      Path.TrimEndingDirectorySeparator(Path.GetFullPath resolved)
+    let screenshotRoot = resolveScreenshotRoot options
 
     let ttlSeconds = options.DriverLeaseSeconds
     let ttlTicks = int64(float ttlSeconds * float Stopwatch.Frequency)
@@ -4314,9 +4601,6 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
     {
       Options = options
       Overlay = overlay
-      Backend = backend
-      Runtime = runtime
-      LogLock = obj()
       Listener = listener
       BoundPort = boundPort
       Token = token
@@ -4325,33 +4609,31 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
       ScreenshotRoot = screenshotRoot
       TtlSeconds = ttlSeconds
       TtlTicks = ttlTicks
-      LeaseLock = obj()
-      DriverLease = ref None
-      LeaseGeneration = ref 0L
+      DriverLease = Unchecked.defaultof<DriverLease>
       ControlQueue = ConcurrentQueue<AgentControlMsg>()
       ShotWaiters = ConcurrentQueue<ScreenshotWaiter>()
-      PendingControl = ref 0
-      ActiveShotWaiters = ref 0
-      StepInFlight = ref 0
-      ActiveStep = ref(Unchecked.defaultof<StepRequest>)
-      NextRequestId = ref 0L
-      NextSubscriberId = ref 0
-      NextConnectionId = ref 0
-      QuitRequested = ref 0
-      ShuttingDown = ref 0
-      SseClosed = ref 0
-      Disposed = ref 0
-      Started = ref 0
-      ActiveConnections = ref 0
-      StatFrame = ref 0L
-      StatTotalTicks = ref 0L
-      StatPaused = ref 0
-      StatWidth = ref 0
-      StatHeight = ref 0
-      LatestProfilerBox = ref(null: obj)
-      LatestProfilerValue = ref ValueNone
+      PendingControl = 0
+      ActiveShotWaiters = 0
+      StepInFlight = 0
+      ActiveStep = Unchecked.defaultof<StepRequest>
+      NextRequestId = 0L
+      NextSubscriberId = 0
+      NextConnectionId = 0
+      QuitRequested = 0
+      ShuttingDown = 0
+      SseClosed = 0
+      Disposed = 0
+      Started = 0
+      ActiveConnections = 0
+      StatFrame = 0L
+      StatTotalTicks = 0L
+      StatPaused = 0
+      StatWidth = 0
+      StatHeight = 0
+      LatestProfilerBox = null
+      LatestProfilerValue = ValueNone
       Subscribers = ConcurrentDictionary<int, SseSubscriber>()
-      SubscriberCount = ref 0
+      SubscriberCount = 0
       Connections = ConcurrentDictionary<int, Task>()
       ShutdownCts = new CancellationTokenSource()
     }
@@ -4366,8 +4648,7 @@ Xbox face aliases: A=FaceDown, B=FaceRight, X=FaceLeft, Y=FaceUp.
         member _.BaseUrl = state.BaseUrl
         member _.ScreenshotRoot = state.ScreenshotRoot
 
-        member _.QuitRequested =
-          Volatile.Read(&state.QuitRequested.contents) <> 0
+        member _.QuitRequested = Volatile.Read(&state.QuitRequested) <> 0
 
         member _.StartListening() = startListening state
         member _.UpdateStats stats = updateStats(state, stats)
@@ -4447,6 +4728,9 @@ module internal AgentHost =
 
   let serverQuit(serverOpt: AgentServer voption) =
     serverOpt |> ValueOption.exists(fun server -> server.QuitRequested)
+
+  let consoleLog (level: AgentLogLevel) (message: string) =
+    AgentLog.console(level, message)
 
   let profilerSnapshot(profilerOpt: FrameProfiler voption) =
     profilerOpt |> ValueOption.map(fun profiler -> profiler.Snapshot)
