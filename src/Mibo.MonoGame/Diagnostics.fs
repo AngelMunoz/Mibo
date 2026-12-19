@@ -61,7 +61,7 @@ module MonoGameDiagnostics =
 
   type internal OffscreenScreenshot =
     inherit IDisposable
-    abstract BeginDraw: unit -> unit
+    abstract BeginDraw: unit -> Result<unit, ScreenshotError>
     abstract EndDrawAndBlit: unit -> unit
     abstract CapturePng: unit -> Result<ScreenshotPng, ScreenshotError>
 
@@ -91,26 +91,28 @@ module MonoGameDiagnostics =
       let height = parameters.BackBufferHeight
 
       if width <= 0 || height <= 0 then
-        invalidOp "The back buffer has no valid size."
+        Error ScreenshotError.InvalidSize
+      else
+        match state.Target with
+        | ValueSome value when value.Width = width && value.Height = height ->
+          Ok()
+        | _ ->
+          disposeTarget state
 
-      match state.Target with
-      | ValueSome value when value.Width = width && value.Height = height -> ()
-      | _ ->
-        disposeTarget state
+          let value =
+            new RenderTarget2D(
+              state.Device,
+              width,
+              height,
+              false,
+              SurfaceFormat.Color,
+              DepthFormat.Depth24
+            )
 
-        let value =
-          new RenderTarget2D(
-            state.Device,
-            width,
-            height,
-            false,
-            SurfaceFormat.Color,
-            DepthFormat.Depth24
-          )
-
-        state.Target <- ValueSome value
-        state.Width <- width
-        state.Height <- height
+          state.Target <- ValueSome value
+          state.Width <- width
+          state.Height <- height
+          Ok()
 
     let ensureBatch(state: OffscreenScreenshotState) =
       match state.Batch with
@@ -118,14 +120,18 @@ module MonoGameDiagnostics =
       | ValueNone -> state.Batch <- ValueSome(new SpriteBatch(state.Device))
 
     let beginDraw(state: OffscreenScreenshotState) =
-      ensureTarget state
-      ensureBatch state
+      match ensureTarget state with
+      | Error error -> Error error
+      | Ok() ->
+        ensureBatch state
 
-      match state.Target with
-      | ValueSome value ->
-        activeTarget <- ValueSome value
-        state.Device.SetRenderTarget(value)
-      | ValueNone -> ()
+        match state.Target with
+        | ValueSome value ->
+          activeTarget <- ValueSome value
+          state.Device.SetRenderTarget(value)
+        | ValueNone -> ()
+
+        Ok()
 
     let endDrawAndBlit(state: OffscreenScreenshotState) =
       activeTarget <- ValueNone

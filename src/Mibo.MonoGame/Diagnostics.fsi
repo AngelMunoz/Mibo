@@ -23,7 +23,7 @@ module MonoGameDiagnostics =
     inherit IDisposable
 
     /// <summary>Binds the offscreen target for scene rendering.</summary>
-    abstract BeginDraw: unit -> unit
+    abstract BeginDraw: unit -> Result<unit, ScreenshotError>
 
     /// <summary>Binds the back buffer and blits the offscreen target to it.</summary>
     abstract EndDrawAndBlit: unit -> unit

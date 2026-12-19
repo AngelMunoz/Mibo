@@ -323,8 +323,9 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
                 screenshotTarget <- ValueSome target
                 target
 
-            target.BeginDraw()
-            ValueSome target
+            match target.BeginDraw() with
+            | Ok() -> ValueSome target
+            | Error _ -> ValueNone
           else
             ValueNone
 

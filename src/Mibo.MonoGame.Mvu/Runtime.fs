@@ -365,8 +365,9 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
                 screenshotTarget <- ValueSome target
                 target
 
-            target.BeginDraw()
-            ValueSome target
+            match target.BeginDraw() with
+            | Ok() -> ValueSome target
+            | Error _ -> ValueNone
           else
             ValueNone
 
