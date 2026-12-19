@@ -69,19 +69,25 @@ jobs:
             Report findings in ASD-STE100 Simplified Technical English.
             If there are no findings, say so explicitly.
         run: |
-          opencode run \
+          if ! opencode run \
             --standalone \
             --model "opencode-go/deepseek-v4.1-flash#high" \
             --format json \
             --file .pr-context.md \
             --title "PR #${PR_NUMBER} review" \
-            "$PROMPT" > review.jsonl
+            "$PROMPT" > review.jsonl; then
+            echo "OpenCode run failed. Error events:" >&2
+            jq -c 'select(.type == "error") | .error' review.jsonl >&2 || true
+            exit 1
+          fi
 
       - name: Extract review text
         run: |
-          jq -r 'select(.type == "text" and .part.kind == "text") | .part.text' review.jsonl > review.md
+          jq -r 'select(.type == "text" and .part.type == "text") | .part.text' review.jsonl > review.md
           if [ ! -s review.md ]; then
-            echo "OpenCode returned no review text." >&2
+            echo "OpenCode returned no review text. Event types seen:" >&2
+            jq -r '.type // empty' review.jsonl | sort -u >&2 || true
+            jq -c 'select(.type == "error") | .error' review.jsonl >&2 || true
             exit 1
           fi
 
