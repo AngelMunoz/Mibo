@@ -164,7 +164,7 @@ module Program =
   val withAgent: program: Program<'Model, 'Msg> -> Program<'Model, 'Msg>
 
   /// <summary>Enables the optional localhost agent bridge with explicit options.</summary>
-  val withAgentWith:
+  val withAgentOptions:
     options: AgentOptions ->
     program: Program<'Model, 'Msg> ->
       Program<'Model, 'Msg>

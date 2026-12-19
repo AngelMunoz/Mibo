@@ -51,8 +51,9 @@ type AgentOptions = {
   Verbose: bool
   /// <summary>
   /// Optional log sink. <c>ValueNone</c> writes Info and Debug to standard
-  /// output and Warning and Error to standard error. The bridge serializes
-  /// calls and ignores exceptions from the sink.
+  /// output and Warning and Error to standard error. The bridge calls a custom
+  /// sink from several threads, so the sink must be thread-safe. The bridge
+  /// ignores exceptions from the sink.
   /// </summary>
   Log: (AgentLogLevel -> string -> unit) voption
 }
@@ -114,14 +115,20 @@ type internal AgentStartup = {
 module internal AgentStartup =
   /// <summary>
   /// Resolves activation from process arguments and environment variables.
-  /// Returns <c>ValueNone</c> when the bridge is inactive.
+  /// Reports invalid startup input to <paramref name="log"/> and returns
+  /// <c>ValueNone</c> when the bridge is inactive.
   /// </summary>
   /// <remarks>
-  /// Invalid flags, environment values, or options are reported to standard
-  /// error and the bridge stays inactive. The function does not throw for bad
-  /// startup input.
+  /// Invalid flags, environment values, or options are reported to the log
+  /// callback that the host supplies and the bridge stays inactive. The
+  /// function does not throw for bad startup input.
   /// </remarks>
-  val resolve: config: AgentConfig voption -> AgentStartup voption
+  /// <param name="log">Receives one message for each startup error.</param>
+  /// <param name="config">Program-level agent configuration, or <c>ValueNone</c>.</param>
+  val resolve:
+    log: (AgentLogLevel -> string -> unit) ->
+    config: AgentConfig voption ->
+      AgentStartup voption
 
 /// <summary>One pending host step request from <c>POST /step</c>.</summary>
 [<AllowNullLiteral>]
@@ -152,9 +159,9 @@ type internal AgentServerArgs = {
   Options: AgentOptions
   /// <summary>Synthetic input overlay, or <c>ValueNone</c> when input is disabled.</summary>
   Overlay: InputOverlay voption
-  /// <summary>Backend name shown by <c>GET /llms.txt</c>.</summary>
+  /// <summary>Backend name of the host. <c>GET /llms.txt</c> does not publish it.</summary>
   Backend: string
-  /// <summary>Runtime name shown by <c>GET /llms.txt</c>.</summary>
+  /// <summary>Runtime name of the host. <c>GET /llms.txt</c> does not publish it.</summary>
   Runtime: string
 }
 
@@ -212,8 +219,9 @@ type internal AgentScreenshotBatch = {
 /// </summary>
 /// <remarks>
 /// The server binds only <c>127.0.0.1</c>. Every request requires a valid
-/// <c>Host</c>, no <c>Origin</c>, and the per-run session token. The game
-/// thread drains control and screenshot queues without locks.
+/// <c>Host</c> and no <c>Origin</c>. Every route except <c>GET /llms.txt</c>
+/// requires the per-run session token. The game thread drains control and
+/// screenshot queues without locks.
 /// </remarks>
 type internal AgentServer =
   /// <summary>
@@ -313,6 +321,8 @@ module internal AgentHost =
 
   /// <summary>Returns whether the agent server has requested shutdown.</summary>
   val serverQuit: serverOpt: AgentServer voption -> bool
+  /// <summary>Writes an agent log message to standard output or standard error.</summary>
+  val consoleLog: level: AgentLogLevel -> message: string -> unit
   /// <summary>Returns the latest profiler snapshot, if a profiler is installed.</summary>
   val profilerSnapshot: profilerOpt: FrameProfiler voption -> FrameStats voption
   /// <summary>Writes PNG bytes and creates the parent directory when needed.</summary>

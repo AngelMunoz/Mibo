@@ -53,7 +53,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
   let mutable lastStepDt = TimeSpan.Zero
   let shotBatch = ResizeArray<ScreenshotWaiter>()
 
-  let startupOpt = AgentStartup.resolve program.Agent
+  let startupOpt = AgentStartup.resolve AgentHost.consoleLog program.Agent
 
   let profilerOpt = program.Profiler
 

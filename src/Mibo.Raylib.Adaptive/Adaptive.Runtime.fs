@@ -28,7 +28,7 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
 
   /// <summary>Run the host: open the window, drive the frame loop, then tear down.</summary>
   member _.Run() =
-    let startupOpt = AgentStartup.resolve program.Agent
+    let startupOpt = AgentStartup.resolve AgentHost.consoleLog program.Agent
 
     let config =
       let resolved =
