@@ -387,3 +387,24 @@ module Diagnostics =
       $"alloc {stats.AllocatedBytes / 1024L} KB | gen0 {stats.Gen0Collections} | gen1 {stats.Gen1Collections} | gen2 {stats.Gen2Collections}{gpuPart}{slowPart}"
 
     $"{line1}\n{line2}"
+
+[<Struct>]
+type ScreenshotPng = {
+  Bytes: byte[]
+  Width: int
+  Height: int
+}
+
+[<RequireQualifiedAccess>]
+type ScreenshotError =
+  | InvalidSize
+  | NoTarget
+  | EncodeFailed of detail: string
+
+module ScreenshotError =
+  let inline message(error: ScreenshotError) =
+    match error with
+    | ScreenshotError.InvalidSize -> "The frame has no valid size."
+    | ScreenshotError.NoTarget -> "No screenshot target is active."
+    | ScreenshotError.EncodeFailed detail ->
+      $"Screenshot encoding failed: {detail}"
