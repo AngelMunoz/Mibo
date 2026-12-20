@@ -302,7 +302,7 @@ type ChangeableSet<'T>(initial: seq<'T>) =
     try
       let targetSet =
         match target with
-        | :? HashSet<'T> as hs -> hs
+        | :? HashSet<'T> as hs when hs.Comparer.Equals data.Comparer -> hs
         | :? ('T[]) as arr ->
           if isNull scratchTargetSet then
             scratchTargetSet <- HashSet<'T>(arr.Length)

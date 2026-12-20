@@ -719,6 +719,21 @@ let ``Transaction CSet updateTo compares against pending journal and Set``() =
   Assert.Equal<Set<int>>(Set.ofList [ 1; 2 ], ASet.toSet(CSet.value setValue))
 
 [<Fact>]
+let ``CSet updateTo replaces correctly when target HashSet uses custom comparer``
+  ()
+  =
+  let setValue = CSet.ofSeq [ "a" ]
+
+  let target =
+    System.Collections.Generic.HashSet<string>(
+      [ "A" ],
+      StringComparer.OrdinalIgnoreCase
+    )
+
+  Assert.True(CSet.updateTo target setValue)
+  Assert.Equal<Set<string>>(Set.ofList [ "A" ], ASet.toSet(CSet.value setValue))
+
+[<Fact>]
 let ``Transaction CMap updateTo compares against pending journal and Set``() =
   let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
   let mutable matchedAfterWrite = true
