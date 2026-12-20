@@ -4,22 +4,21 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-concurrency:
-  group: pr-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
   pull-requests: write
   issues: write
 
 jobs:
-  review:
+  changes:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
+    outputs:
+      adaptive: ${{ steps.detect.outputs.adaptive }}
+      mibo: ${{ steps.detect.outputs.mibo }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,20 +26,131 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Build PR context
+      - name: Detect review lanes
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          adaptive=false
+          mibo=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              src/Mibo.Adaptive/*|src/Mibo.Adaptive.Tests/*|src/Mibo.Adaptive.Benchmarks/*)
+                adaptive=true
+                ;;
+              *)
+                mibo=true
+                ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          echo "adaptive=$adaptive" >> "$GITHUB_OUTPUT"
+          echo "mibo=$mibo" >> "$GITHUB_OUTPUT"
+          echo "Lane files:"
+          git diff --name-only "$BASE_SHA...$HEAD_SHA"
+          echo "adaptive=$adaptive mibo=$mibo"
+
+  review-adaptive:
+    needs: changes
+    if: needs.changes.outputs.adaptive == 'true'
+    concurrency:
+      group: pr-review-${{ github.event.pull_request.number }}-adaptive
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Restore Adaptive review ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: .review/ledger-adaptive.md
+          key: opencode-review-adaptive-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          restore-keys: |
+            opencode-review-adaptive-pr-${{ github.event.pull_request.number }}-
+
+      - name: Build Adaptive PR context
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LANE: adaptive
+          LANE_MARKER: <!-- opencode-review:adaptive -->
         run: |
+          set -euo pipefail
+          mkdir -p .review
+          pathspecs=(src/Mibo.Adaptive src/Mibo.Adaptive.Tests src/Mibo.Adaptive.Benchmarks)
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${pathspecs[@]}" > ".review/files-${LANE}.txt"
+          last_sha=""
+          if [ -s ".review/ledger-${LANE}.md" ]; then
+            last_sha=$({ grep -m1 '^last-reviewed-sha:' ".review/ledger-${LANE}.md" | cut -d' ' -f2; } || true)
+          fi
           {
-            echo "<!-- opencode-review-context -->"
-            echo "# Pull request #${PR_NUMBER}"
+            echo "<!-- opencode-review-context:adaptive -->"
+            echo "# Pull request #${PR_NUMBER} - Adaptive lane"
+            echo
+            echo "Base SHA: $BASE_SHA"
+            echo "Head SHA: $HEAD_SHA"
+            echo "Last reviewed SHA for this lane: ${last_sha:-none}"
+            echo
+            echo "## Pull request data"
             gh pr view "$PR_NUMBER" --json title,body,author,baseRefName,headRefName,files,commits
             echo
-            echo "## Diff"
-            gh pr diff "$PR_NUMBER"
-          } > .pr-context.md
+            echo "## Lane files"
+            echo "Only these files are in scope for this lane:"
+            cat ".review/files-${LANE}.txt"
+            echo
+            echo "## Lane diff"
+            echo "Lines with + are added or changed. Lines with - are removed. Lines with a space are old context and are not in scope."
+            git diff --unified=3 "$BASE_SHA...$HEAD_SHA" -- "${pathspecs[@]}"
+            echo
+            if [ -n "$last_sha" ] && [ "$last_sha" != "$HEAD_SHA" ] && git cat-file -e "${last_sha}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$last_sha" "$HEAD_SHA"; then
+              echo "## Diff since last review for this lane"
+              echo "This is the main diff to review on an update. Use the full lane diff only to check old findings."
+              git diff --unified=3 "$last_sha" "$HEAD_SHA" -- "${pathspecs[@]}"
+              echo
+            fi
+            echo "## Root rules"
+            cat AGENTS.md
+            echo
+            echo "## Adaptive rules"
+            cat src/Mibo.Adaptive/AGENTS.md
+            echo
+            echo "## Review ledger for this lane"
+            echo "This ledger comes from the Actions cache. It keeps old findings after the PR comment is edited. It can be missing after 7 days with no run. The PR comments below are the main record."
+            if [ -s ".review/ledger-${LANE}.md" ]; then
+              cat ".review/ledger-${LANE}.md"
+            else
+              echo "No ledger. This is the first Adaptive review for this PR, or the cache is gone."
+            fi
+            echo
+            echo "## Prior PR feedback"
+            echo "### Bot comments for this lane and human comments"
+            gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+              | jq -r --arg marker "$LANE_MARKER" '.[] | select((.user.login == "github-actions[bot]" and ((.body | contains($marker)) or (.body | contains("<!-- opencode-review -->")))) or (.user.login != "github-actions[bot]")) | "#### Comment by \(.user.login) at \(.created_at)\n\(.body)\n"' \
+              || echo "Issue comments are not available in this run."
+            echo
+            echo "### Inline review comments"
+            gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/comments" \
+              | jq -r '.[] | "#### \(.user.login) at \(.created_at) on \(.path):\(.line // .original_line // "?")\n\(.body)\n"' \
+              || echo "Inline comments are not available in this run."
+            echo
+            echo "### Reviews"
+            gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/reviews" \
+              | jq -r '.[] | select(.body != null and .body != "") | "#### Review by \(.user.login) at \(.submitted_at) (\(.state))\n\(.body)\n"' \
+              || echo "Reviews are not available in this run."
+          } > ".pr-context-${LANE}.md"
 
       - name: Install OpenCode
         run: |
@@ -48,65 +158,364 @@ jobs:
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
           "$HOME/.opencode/bin/opencode" --version
 
-      - name: Run OpenCode review
+      - name: Run Adaptive review
         env:
           GH_REPO: ${{ github.repository }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"external_directory","resource":"*","effect":"deny"}]}'
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PROMPT: |
-            Review this pull request:
-            - Ensure AGENTS.md rules are respected
-            - Look for performance regressions, particularly around GC pressure
-            - When new code is added, make sure performance is accounted for and not treated as a secondary concern
-            - Look for rendering-affecting changes that are not described in the PR
-            - Look for asymmetry between backends, such as a change in raylib but not MonoGame, or vice versa
-            - When bug fixes concern rendering, make sure both backends are fixed or do not share the same bug
-            - Make sure docs/ is up to date and generate the corresponding migration when necessary
+            You are the Mibo.Adaptive reviewer. Review only the Adaptive lane in the attached context.
 
-            The pull request metadata and diff are attached. Focus on the review only.
+            Mibo.Adaptive is a standalone pull-based incremental computation library. It is not game code. Do not use game or rendering rules here.
+
+            SCOPE (follow this before all other checks):
+            - Review only added or changed lines (+ lines) in the lane diff, and only in the lane files.
+            - Read old context lines only to understand the changed lines. A changed file does not put the whole file in scope.
+            - On an update, check old findings first, then review the "Diff since last review" part. Use the full lane diff only to check if an old finding is fixed.
+            - A blocker must be on a + line. If the same code is on the base branch and the PR does not change it, it is not a blocker.
+            - Put old code points in "Pre-existing notes" only. Max 3, one line each. Do not ask for a fix in this PR.
+            - If a human said "by design", "will not fix", or asked to include a change, do not raise that point again. Raise it again only if new + lines change the facts, and say what changed.
+            - Keep the same ID for the same finding (A1, A2, ...). Use the next free ID for a new finding. If you change an old view, write "I change A<n> because ..." and name the new fact.
+            - Group one root cause as one finding. Do not split one cause into many findings.
+            - Max 5 blockers and max 3 minor notes. Do not post style or taste points. Do not audit the PR title or body, except for one minor note at most.
+            - Do not demand both sides of a trade-off. Do not ask for a fix that breaks a design goal below.
+            - Stop rule: if there is no blocker, say "Adaptive lane is clean." Do not search for more points.
+
+            ADAPTIVE CHECKS (changed lines only):
+            - Pull-lazy only: writes mark and notify, reads recompute, at most once per change.
+            - Recompute re-reads all dependencies. No cached dependency set with no re-read.
+            - No evaluation during marking. No new level or topological-order code.
+            - Owner-thread rule: no new locks in core code. Interlocked and Volatile stay in the post rings only.
+            - Transactions defer application. Reads in a transaction see pre-transaction values. UpdateTo and updateTo compare with pending transaction state.
+            - Zero library allocation on hot paths: clean read, mark, static recompute, and delta delivery. A performance or allocation claim needs measurement in the PR (GC.GetAllocatedBytesForCurrentThread or BenchmarkDotNet). If the PR has no measurement for a new hot-path allocation, name the + line and ask for the measurement as the blocker.
+            - No new dependency. The core uses only the BCL.
+            - New public API needs XML docs with an example, and the .fsi file must match the .fs file.
+            - Tests must use the public API only. Property tests must mirror real semantics and must not test node internals.
+
+            BY DESIGN (do not flag these):
+            - Reused journal, delta, and scratch buffers keep peak capacity. This is the zero-allocation design.
+            - Coarse mapA, filterA, and chooseA scans are O(N) after a write.
+            - force allocates. getValue views are transient.
+            - PollListSourceNode rebuilds on every read.
+
+            OUTPUT (use this exact shape):
+            ## Mibo.Adaptive review
+            ### Prior findings
+            One line per old ID: ID, status (fixed, still open, by design, will not fix), and a short note. Write "None" if there are no old findings.
+            ### Blockers
+            One line per blocker: ID, file and line on a + line, the problem, and the rule or measurement that proves it. Write "None" if there are no blockers.
+            ### Minor notes
+            Max 3. Write "None" if there are none.
+            ### Pre-existing notes (not blockers)
+            Max 3, one line each, with no fix request. Write "None" if there are none.
+
+            The pull request data, diff, rules, ledger, and prior feedback are attached.
             DO NOT make local changes. DO NOT change the PR description or reactions.
-            Report findings in ASD-STE100 Simplified Technical English.
-            If there are no findings, say so explicitly.
+            Report in ASD-STE100 Simplified Technical English.
         run: |
           if ! opencode run \
             --standalone \
             --model "opencode-go/deepseek-v4.1-flash#high" \
             --format json \
-            --file .pr-context.md \
-            --title "PR #${PR_NUMBER} review" \
-            "$PROMPT" > review.jsonl; then
+            --file .pr-context-adaptive.md \
+            --title "PR #${PR_NUMBER} Adaptive review" \
+            "$PROMPT" > review-adaptive.jsonl; then
             echo "OpenCode run failed. Error events:" >&2
-            jq -c 'select(.type == "error") | .error' review.jsonl >&2 || true
+            jq -c 'select(.type == "error") | .error' review-adaptive.jsonl >&2 || true
             exit 1
           fi
 
-      - name: Extract review text
+      - name: Extract Adaptive review text
         run: |
-          jq -r 'select(.type == "text" and .part.type == "text") | .part.text' review.jsonl > review.md
-          if [ ! -s review.md ]; then
+          jq -r 'select(.type == "text" and .part.type == "text") | .part.text' review-adaptive.jsonl > review-adaptive.md
+          if [ ! -s review-adaptive.md ]; then
             echo "OpenCode returned no review text. Event types seen:" >&2
-            jq -r '.type // empty' review.jsonl | sort -u >&2 || true
-            jq -c 'select(.type == "error") | .error' review.jsonl >&2 || true
+            jq -r '.type // empty' review-adaptive.jsonl | sort -u >&2 || true
+            jq -c 'select(.type == "error") | .error' review-adaptive.jsonl >&2 || true
             exit 1
           fi
 
-      - name: Post PR comment
+      - name: Update Adaptive review ledger
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "last-reviewed-sha: $HEAD_SHA"
+            echo "lane: adaptive"
+            echo "pull-request: $PR_NUMBER"
+            echo
+            echo "## Review at $HEAD_SHA"
+            cat review-adaptive.md
+            echo
+            if [ -s .review/ledger-adaptive.md ]; then
+              echo "## Earlier ledger"
+              tail -n +5 .review/ledger-adaptive.md || true
+            fi
+          } > .review/ledger-adaptive.new.md
+          lines=$(wc -l < .review/ledger-adaptive.new.md)
+          if [ "$lines" -gt 1200 ]; then
+            { head -n 4 .review/ledger-adaptive.new.md; echo "## Ledger trimmed"; echo "Old ledger lines were cut at 1200 lines. The PR comments keep the full record."; tail -n 1000 .review/ledger-adaptive.new.md; } > .review/ledger-adaptive.trim.md
+            mv .review/ledger-adaptive.trim.md .review/ledger-adaptive.new.md
+          fi
+          mv .review/ledger-adaptive.new.md .review/ledger-adaptive.md
+
+      - name: Post Adaptive PR comment
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          LANE_MARKER: <!-- opencode-review:adaptive -->
         run: |
           {
-            echo "<!-- opencode-review -->"
+            echo "$LANE_MARKER"
             echo
-            cat review.md
-          } > comment.md
+            cat review-adaptive.md
+          } > comment-adaptive.md
           comment_id=$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- opencode-review -->"))) | .id' \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- opencode-review:adaptive -->"))) | .id' \
             | head -n 1 || true)
           if [ -n "$comment_id" ]; then
-            jq -Rs '{body: .}' comment.md | gh api -X PATCH "repos/${GH_REPO}/issues/comments/${comment_id}" --input -
+            jq -Rs '{body: .}' comment-adaptive.md | gh api -X PATCH "repos/${GH_REPO}/issues/comments/${comment_id}" --input -
           else
-            jq -Rs '{body: .}' comment.md | gh api -X POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --input -
+            jq -Rs '{body: .}' comment-adaptive.md | gh api -X POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --input -
           fi
+
+      - name: Save Adaptive review ledger
+        if: always() && hashFiles('review-adaptive.md') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .review/ledger-adaptive.md
+          key: opencode-review-adaptive-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  review-mibo:
+    needs: changes
+    if: needs.changes.outputs.mibo == 'true'
+    concurrency:
+      group: pr-review-${{ github.event.pull_request.number }}-mibo
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Restore Mibo review ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: .review/ledger-mibo.md
+          key: opencode-review-mibo-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          restore-keys: |
+            opencode-review-mibo-pr-${{ github.event.pull_request.number }}-
+
+      - name: Build Mibo PR context
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LANE: mibo
+          LANE_MARKER: <!-- opencode-review:mibo -->
+        run: |
+          set -euo pipefail
+          mkdir -p .review
+          pathspecs=(.)
+          excludes=(':(exclude)src/Mibo.Adaptive/**' ':(exclude)src/Mibo.Adaptive.Tests/**' ':(exclude)src/Mibo.Adaptive.Benchmarks/**')
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${pathspecs[@]}" "${excludes[@]}" > ".review/files-${LANE}.txt"
+          last_sha=""
+          if [ -s ".review/ledger-${LANE}.md" ]; then
+            last_sha=$({ grep -m1 '^last-reviewed-sha:' ".review/ledger-${LANE}.md" | cut -d' ' -f2; } || true)
+          fi
+          {
+            echo "<!-- opencode-review-context:mibo -->"
+            echo "# Pull request #${PR_NUMBER} - Mibo lane"
+            echo
+            echo "Base SHA: $BASE_SHA"
+            echo "Head SHA: $HEAD_SHA"
+            echo "Last reviewed SHA for this lane: ${last_sha:-none}"
+            echo
+            echo "## Pull request data"
+            gh pr view "$PR_NUMBER" --json title,body,author,baseRefName,headRefName,files,commits
+            echo
+            echo "## Lane files"
+            echo "Only these files are in scope for this lane:"
+            cat ".review/files-${LANE}.txt"
+            echo
+            echo "## Lane diff"
+            echo "Lines with + are added or changed. Lines with - are removed. Lines with a space are old context and are not in scope."
+            git diff --unified=3 "$BASE_SHA...$HEAD_SHA" -- "${pathspecs[@]}" "${excludes[@]}"
+            echo
+            if [ -n "$last_sha" ] && [ "$last_sha" != "$HEAD_SHA" ] && git cat-file -e "${last_sha}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$last_sha" "$HEAD_SHA"; then
+              echo "## Diff since last review for this lane"
+              echo "This is the main diff to review on an update. Use the full lane diff only to check old findings."
+              git diff --unified=3 "$last_sha" "$HEAD_SHA" -- "${pathspecs[@]}" "${excludes[@]}"
+              echo
+            fi
+            echo "## Root rules"
+            cat AGENTS.md
+            echo
+            echo "## Review ledger for this lane"
+            echo "This ledger comes from the Actions cache. It keeps old findings after the PR comment is edited. It can be missing after 7 days with no run. The PR comments below are the main record."
+            if [ -s ".review/ledger-${LANE}.md" ]; then
+              cat ".review/ledger-${LANE}.md"
+            else
+              echo "No ledger. This is the first Mibo review for this PR, or the cache is gone."
+            fi
+            echo
+            echo "## Prior PR feedback"
+            echo "### Bot comments for this lane and human comments"
+            gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+              | jq -r --arg marker "$LANE_MARKER" '.[] | select((.user.login == "github-actions[bot]" and ((.body | contains($marker)) or (.body | contains("<!-- opencode-review -->")))) or (.user.login != "github-actions[bot]")) | "#### Comment by \(.user.login) at \(.created_at)\n\(.body)\n"' \
+              || echo "Issue comments are not available in this run."
+            echo
+            echo "### Inline review comments"
+            gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/comments" \
+              | jq -r '.[] | "#### \(.user.login) at \(.created_at) on \(.path):\(.line // .original_line // "?")\n\(.body)\n"' \
+              || echo "Inline comments are not available in this run."
+            echo
+            echo "### Reviews"
+            gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/reviews" \
+              | jq -r '.[] | select(.body != null and .body != "") | "#### Review by \(.user.login) at \(.submitted_at) (\(.state))\n\(.body)\n"' \
+              || echo "Reviews are not available in this run."
+          } > ".pr-context-${LANE}.md"
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Run Mibo review
+        env:
+          GH_REPO: ${{ github.repository }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","permissions":[{"action":"edit","resource":"*","effect":"deny"},{"action":"shell","resource":"*","effect":"deny"},{"action":"external_directory","resource":"*","effect":"deny"}]}'
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PROMPT: |
+            You are the Mibo reviewer. Review only the Mibo lane in the attached context.
+
+            Mibo is an F# game framework with two backends, raylib and MonoGame, and two runtimes, MVU and Adaptive. Do not use the pure Mibo.Adaptive library rules here. The files in src/Mibo.Adaptive, src/Mibo.Adaptive.Tests, and src/Mibo.Adaptive.Benchmarks are not in this lane.
+
+            SCOPE (follow this before all other checks):
+            - Review only added or changed lines (+ lines) in the lane diff, and only in the lane files.
+            - Read old context lines only to understand the changed lines. A changed file does not put the whole file in scope.
+            - One scope exception: to prove backend asymmetry, you may read the pair file in the other backend. The finding must still point at a + line in this lane.
+            - On an update, check old findings first, then review the "Diff since last review" part. Use the full lane diff only to check if an old finding is fixed.
+            - A blocker must be on a + line. If the same code is on the base branch and the PR does not change it, it is not a blocker.
+            - Put old code points in "Pre-existing notes" only. Max 3, one line each. Do not ask for a fix in this PR.
+            - If a human said "by design", "will not fix", or asked to include a change, do not raise that point again. Raise it again only if new + lines change the facts, and say what changed.
+            - Keep the same ID for the same finding (M1, M2, ...). Use the next free ID for a new finding. If you change an old view, write "I change M<n> because ..." and name the new fact.
+            - Group one root cause as one finding. Do not split one cause into many findings.
+            - Max 5 blockers and max 3 minor notes. Do not post style or taste points. Do not audit the PR title or body, except for one minor note at most.
+            - Do not demand both sides of a trade-off. If new code follows the base pattern or a documented design, accept it.
+            - Stop rule: if there is no blocker, say "Mibo lane is clean." Do not search for more points.
+
+            MIBO CHECKS (changed lines only):
+            - AGENTS.md rules in the attached context. No Option.get and no ValueOption.get on + lines.
+            - Performance on hot paths and per frame: no new heap allocation, GC pressure, or extra pass over a collection with no need. New code must treat performance as a first goal, not as a later fix.
+            - Backend symmetry: a change in raylib needs the same change in MonoGame, and the same in reverse, if both backends share the code path. A rendering bug fix in one backend needs a check of the other backend.
+            - Rendering changes that the PR does not name are at most a minor note, unless the + lines change render output with no test or doc note. Then it is a blocker.
+            - Runtime lanes stay apart: Mibo.Mvu and the Adaptive runtime do not depend on each other. Mibo.Core stays neutral, with no backend, MVU, or Adaptive dependency.
+            - Core abstractions must stay near zero cost: structs, spans, arrays, and ArrayPool on hot paths.
+            - New public API needs XML docs, and the .fsi file must match the .fs file.
+            - Breaking public API or behavior needs docs in docs/ and a migration note. A bug fix needs no migration.
+            - In Adaptive integration projects (Mibo.Adaptive.Mibo, Mibo.Raylib.Adaptive, Mibo.MonoGame.Adaptive), check correct Adaptive use only: owner thread, transactions, and reads and writes on the game thread. Do not apply the pure library buffer and scan rules to game code.
+
+            OUTPUT (use this exact shape):
+            ## Mibo review
+            ### Prior findings
+            One line per old ID: ID, status (fixed, still open, by design, will not fix), and a short note. Write "None" if there are no old findings.
+            ### Blockers
+            One line per blocker: ID, file and line on a + line, the problem, and the rule or proof. Write "None" if there are no blockers.
+            ### Minor notes
+            Max 3. Write "None" if there are none.
+            ### Pre-existing notes (not blockers)
+            Max 3, one line each, with no fix request. Write "None" if there are none.
+
+            The pull request data, diff, rules, ledger, and prior feedback are attached.
+            DO NOT make local changes. DO NOT change the PR description or reactions.
+            Report in ASD-STE100 Simplified Technical English.
+        run: |
+          if ! opencode run \
+            --standalone \
+            --model "opencode-go/deepseek-v4.1-flash#high" \
+            --format json \
+            --file .pr-context-mibo.md \
+            --title "PR #${PR_NUMBER} Mibo review" \
+            "$PROMPT" > review-mibo.jsonl; then
+            echo "OpenCode run failed. Error events:" >&2
+            jq -c 'select(.type == "error") | .error' review-mibo.jsonl >&2 || true
+            exit 1
+          fi
+
+      - name: Extract Mibo review text
+        run: |
+          jq -r 'select(.type == "text" and .part.type == "text") | .part.text' review-mibo.jsonl > review-mibo.md
+          if [ ! -s review-mibo.md ]; then
+            echo "OpenCode returned no review text. Event types seen:" >&2
+            jq -r '.type // empty' review-mibo.jsonl | sort -u >&2 || true
+            jq -c 'select(.type == "error") | .error' review-mibo.jsonl >&2 || true
+            exit 1
+          fi
+
+      - name: Update Mibo review ledger
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "last-reviewed-sha: $HEAD_SHA"
+            echo "lane: mibo"
+            echo "pull-request: $PR_NUMBER"
+            echo
+            echo "## Review at $HEAD_SHA"
+            cat review-mibo.md
+            echo
+            if [ -s .review/ledger-mibo.md ]; then
+              echo "## Earlier ledger"
+              tail -n +5 .review/ledger-mibo.md || true
+            fi
+          } > .review/ledger-mibo.new.md
+          lines=$(wc -l < .review/ledger-mibo.new.md)
+          if [ "$lines" -gt 1200 ]; then
+            { head -n 4 .review/ledger-mibo.new.md; echo "## Ledger trimmed"; echo "Old ledger lines were cut at 1200 lines. The PR comments keep the full record."; tail -n 1000 .review/ledger-mibo.new.md; } > .review/ledger-mibo.trim.md
+            mv .review/ledger-mibo.trim.md .review/ledger-mibo.new.md
+          fi
+          mv .review/ledger-mibo.new.md .review/ledger-mibo.md
+
+      - name: Post Mibo PR comment
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          LANE_MARKER: <!-- opencode-review:mibo -->
+        run: |
+          {
+            echo "$LANE_MARKER"
+            echo
+            cat review-mibo.md
+          } > comment-mibo.md
+          comment_id=$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- opencode-review:mibo -->"))) | .id' \
+            | head -n 1 || true)
+          if [ -n "$comment_id" ]; then
+            jq -Rs '{body: .}' comment-mibo.md | gh api -X PATCH "repos/${GH_REPO}/issues/comments/${comment_id}" --input -
+          else
+            jq -Rs '{body: .}' comment-mibo.md | gh api -X POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --input -
+          fi
+
+      - name: Save Mibo review ledger
+        if: always() && hashFiles('review-mibo.md') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .review/ledger-mibo.md
+          key: opencode-review-mibo-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
