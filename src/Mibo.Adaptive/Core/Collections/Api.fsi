@@ -607,7 +607,9 @@ module CSet =
   val inline set: value: Set<'T> -> set: cset<'T> -> unit when 'T: comparison
   /// <summary>
   /// Replaces the whole set and returns whether the content changed (FDA
-  /// <c>cset.UpdateTo</c> parity). An equal target marks nothing.
+  /// <c>cset.UpdateTo</c> parity). Inside an active transaction with pending
+  /// writes, compares against the pending set instead of the committed set.
+  /// An equal target marks nothing.
   /// </summary>
   val inline updateTo: target: 'T seq -> set: cset<'T> -> bool
   /// <summary>
@@ -1420,7 +1422,9 @@ module CMap =
   /// <summary>
   /// Replaces the whole map and returns whether the content changed (FDA
   /// <c>cmap.UpdateTo</c> parity; deviation: FDA merges with init/update, we
-  /// replace, matching <see cref="set"/>). An equal target marks nothing.
+  /// replace, matching <see cref="set"/>). Inside an active transaction with
+  /// pending writes, compares against the pending map instead of the committed
+  /// map. An equal target marks nothing.
   /// </summary>
   val inline updateTo:
     target: ('K * 'V) seq -> mapValue: cmap<'K, 'V> -> bool when 'K: equality
@@ -2146,7 +2150,9 @@ module CList =
   val inline set: values: 'T seq -> list: clist<'T> -> unit
   /// <summary>
   /// Replaces the whole list and returns whether the content changed (FDA
-  /// <c>clist.UpdateTo</c> parity). An equal target marks nothing.
+  /// <c>clist.UpdateTo</c> parity). Inside an active transaction with pending
+  /// writes, compares against the pending list instead of the committed list.
+  /// An equal target marks nothing.
   /// </summary>
   val inline updateTo: target: 'T array -> list: clist<'T> -> bool
   /// <summary>
