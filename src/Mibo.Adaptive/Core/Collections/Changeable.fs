@@ -394,7 +394,10 @@ type ChangeableSet<'T>(initial: seq<'T>) =
 
           hasPendingSet <- true
           pendingValue <- ValueNone
-          journalCount <- 0
+
+          if journalCount > 0 then
+            Array.Clear(journal, 0, journalCount)
+            journalCount <- 0
 
           if not flushEnqueued then
             flushEnqueued <- true
@@ -404,6 +407,9 @@ type ChangeableSet<'T>(initial: seq<'T>) =
 
       changed
     finally
+      scratchAdds.Clear()
+      scratchRems.Clear()
+
       if not(isNull scratchTargetSet) then
         scratchTargetSet.Clear()
 
@@ -586,12 +592,18 @@ type ChangeableSet<'T>(initial: seq<'T>) =
         | ValueNone -> ()
 
     member this.Abort() =
-      if hasPendingSet then
+      if not(isNull pendingSet) then
         pendingSet.Clear()
-        hasPendingSet <- false
 
+      hasPendingSet <- false
       pendingValue <- ValueNone
-      journalCount <- 0
+
+      if journalCount > 0 then
+        Array.Clear(journal, 0, journalCount)
+        journalCount <- 0
+
+      scratchAdds.Clear()
+      scratchRems.Clear()
       flushEnqueued <- false
 
   interface IAdaptiveSet<'T> with
@@ -1005,7 +1017,10 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
 
           hasPendingMap <- true
           pendingValue <- ValueNone
-          journalCount <- 0
+
+          if journalCount > 0 then
+            Array.Clear(journal, 0, journalCount)
+            journalCount <- 0
 
           if not flushEnqueued then
             flushEnqueued <- true
@@ -1015,6 +1030,9 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
 
       changed
     finally
+      scratchSets.Clear()
+      scratchRems.Clear()
+
       if not(isNull scratchTargetMap) then
         scratchTargetMap.Clear()
 
@@ -1188,12 +1206,18 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
         | ValueNone -> ()
 
     member this.Abort() =
-      if hasPendingMap then
+      if not(isNull pendingMap) then
         pendingMap.Clear()
-        hasPendingMap <- false
 
+      hasPendingMap <- false
       pendingValue <- ValueNone
-      journalCount <- 0
+
+      if journalCount > 0 then
+        Array.Clear(journal, 0, journalCount)
+        journalCount <- 0
+
+      scratchSets.Clear()
+      scratchRems.Clear()
       flushEnqueued <- false
 
   interface IAdaptiveMap<'K, 'V> with

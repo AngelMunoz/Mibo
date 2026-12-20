@@ -851,19 +851,43 @@ let ``Transaction updateTo does not retain old references after abort or set ove
 
     WeakReference(sentinel)
 
+  let runSetJournalSuperseded(setValue: cset<obj>) : WeakReference =
+    let sentinel = obj()
+
+    Transaction.run(fun () ->
+      setValue.Add sentinel
+      CSet.updateTo [] setValue |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runMapJournalSuperseded(mapValue: cmap<int, obj>) : WeakReference =
+    let sentinel = obj()
+
+    Transaction.run(fun () ->
+      mapValue.AddOrUpdate 1 sentinel
+      CMap.updateTo [] mapValue |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
   let setValue = CSet.empty<obj>
   let setWeak = runSetAbort setValue
+  let setJournalWeak = runSetJournalSuperseded setValue
   let mapValue = CMap.empty<int, obj>
   let mapAbortWeak = runMapAbort mapValue
   let mapOverrideWeak = runMapSupersededBySet mapValue
+  let mapJournalWeak = runMapJournalSuperseded mapValue
 
   GC.Collect()
   GC.WaitForPendingFinalizers()
   GC.Collect()
 
   Assert.False(setWeak.IsAlive)
+  Assert.False(setJournalWeak.IsAlive)
   Assert.False(mapAbortWeak.IsAlive)
   Assert.False(mapOverrideWeak.IsAlive)
+  Assert.False(mapJournalWeak.IsAlive)
   GC.KeepAlive(setValue)
   GC.KeepAlive(mapValue)
 
