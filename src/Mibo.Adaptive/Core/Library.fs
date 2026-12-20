@@ -811,7 +811,9 @@ type ChangeableValue<'T>(initial: 'T) =
   /// <c>false</c> and marks nothing.
   /// </summary>
   member this.UpdateTo(newValue: 'T) : bool =
-    if EqualityComparer<'T>.Default.Equals(value, newValue) then
+    let current = if ctx.TxActive && hasPending then pendingValue else value
+
+    if EqualityComparer<'T>.Default.Equals(current, newValue) then
       false
     else
       this.Set newValue

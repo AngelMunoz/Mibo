@@ -629,6 +629,67 @@ let ``Transaction rollback on exception``() =
   Assert.Equal(1, AVal.getValue(CVal.value value))
 
 [<Fact>]
+let ``Transaction UpdateTo compares against pendingValue when reverting A to B to A``
+  ()
+  =
+  let value = CVal.create 100
+  let initialVersion = (CVal.value value).Version
+  let mutable firstChanged = false
+  let mutable secondChanged = false
+
+  Transaction.run(fun () ->
+    firstChanged <- value.UpdateTo(0)
+    secondChanged <- value.UpdateTo(100))
+  |> ignore
+
+  Assert.True(firstChanged)
+  Assert.True(secondChanged)
+  Assert.Equal(100, AVal.getValue(CVal.value value))
+  Assert.Equal(initialVersion, (CVal.value value).Version)
+
+[<Fact>]
+let ``Transaction UpdateTo returns false when writing same pendingValue``() =
+  let value = CVal.create 100
+  let mutable firstChanged = false
+  let mutable secondChanged = false
+
+  Transaction.run(fun () ->
+    firstChanged <- value.UpdateTo(0)
+    secondChanged <- value.UpdateTo(0))
+  |> ignore
+
+  Assert.True(firstChanged)
+  Assert.False(secondChanged)
+  Assert.Equal(0, AVal.getValue(CVal.value value))
+
+[<Fact>]
+let ``Transaction UpdateTo after Set compares against pendingValue``() =
+  let value = CVal.create 100
+  let mutable reverted = false
+
+  Transaction.run(fun () ->
+    value.Set(0)
+    reverted <- value.UpdateTo(100))
+  |> ignore
+
+  Assert.True(reverted)
+  Assert.Equal(100, AVal.getValue(CVal.value value))
+
+[<Fact>]
+let ``Transaction UpdateTo with no change keeps committed value and returns false``
+  ()
+  =
+  let value = CVal.create 100
+  let initialVersion = (CVal.value value).Version
+  let mutable changed = true
+
+  Transaction.run(fun () -> changed <- value.UpdateTo(100)) |> ignore
+
+  Assert.False(changed)
+  Assert.Equal(100, AVal.getValue(CVal.value value))
+  Assert.Equal(initialVersion, (CVal.value value).Version)
+
+[<Fact>]
 let ``Transaction batches set updates``() =
   let setValue = CSet.ofSeq [ 1; 2 ]
 
