@@ -7,6 +7,11 @@
 - **Mibo.Adaptive — Breaking:** the package now targets `net10.0` only; the `net8.0` target is removed. Consumers must move to `net10.0` and use `FSharp.Core` 10.0.100 or newer.
 - **Build — Breaking:** building from source requires .NET SDK `11.0.101` or a later 11.x release. Package versions are managed with Central Package Management.
 
+### Fixed
+
+- `CVal.UpdateTo`, `CSet.updateTo`, `CMap.updateTo`, and `CList.updateTo` now compare against pending writes inside a transaction, so reverting changes in the same transaction commits the final value.
+- `CMap.remove` after `CMap.addOrUpdate` (and `CMap.postRemove` after `CMap.postAddOrUpdate`) on an existing key in the same batch now removes the key instead of keeping the pre-batch entry.
+
 ## [1.0.1] - 2026-08-21
 
 ### Fixed
