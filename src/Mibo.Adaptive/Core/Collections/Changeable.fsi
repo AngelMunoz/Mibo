@@ -87,13 +87,8 @@ type ChangeableSet<'T> =
   /// transaction (later writes of the batch are discarded; matches the
   /// list, docs/ALIST-DESIGN.md §3.3).</summary>
   member Set: newValue: 'T seq -> unit
-  /// <summary>
-  /// Replaces the whole set and returns whether the content changed (FDA
-  /// <c>cset.UpdateTo</c> parity). Inside an active transaction with pending
-  /// writes, compares against the pending set instead of the committed set.
-  /// An equal target marks nothing.
-  /// </summary>
-  member UpdateTo: target: 'T seq -> bool
+  /// Internal. Pending-aware replace used by <c>CSet.updateTo</c>.
+  member internal UpdateTo: target: 'T seq -> bool
   /// <summary>Adds an element. No-op when already present.</summary>
   member Add: item: 'T -> unit
   /// <summary>Removes an element. No-op when absent.</summary>
@@ -164,14 +159,8 @@ type ChangeableMap<'K, 'V when 'K: equality> =
   /// transaction (later writes of the batch are discarded; matches the
   /// list, docs/ALIST-DESIGN.md §3.3).</summary>
   member Set: newValue: ('K * 'V) seq -> unit
-  /// <summary>
-  /// Replaces the whole map and returns whether the content changed (FDA
-  /// <c>cmap.UpdateTo</c> parity; deviation: FDA merges with init/update, we
-  /// replace, matching <see cref="Set"/>). Inside an active transaction with
-  /// pending writes, compares against the pending map instead of the committed
-  /// map. An equal target marks nothing.
-  /// </summary>
-  member UpdateTo: target: ('K * 'V) seq -> bool
+  /// Internal. Pending-aware replace used by <c>CMap.updateTo</c>.
+  member internal UpdateTo: target: ('K * 'V) seq -> bool
   /// <summary>
   /// Posts an add or update. Safe from any thread: the operation is queued
   /// and returns immediately. The owner thread applies the queued
@@ -288,13 +277,8 @@ type ChangeableList<'T> =
   /// batch (docs/ALIST-DESIGN.md §3.3).
   /// </summary>
   member Set: newValues: 'T seq -> unit
-  /// <summary>
-  /// Replaces the whole list and returns whether the content changed (FDA
-  /// <c>clist.UpdateTo</c> parity). Inside an active transaction with pending
-  /// writes, compares against the pending list instead of the committed list.
-  /// An equal target marks nothing.
-  /// </summary>
-  member UpdateTo: target: 'T array -> bool
+  /// Internal. Pending-aware replace used by <c>CList.updateTo</c>.
+  member internal UpdateTo: target: 'T array -> bool
   /// <summary>
   /// Posts an append. Safe from any thread: the operation is queued and
   /// returns immediately. The owner thread applies the queued operations at

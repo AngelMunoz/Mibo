@@ -719,8 +719,7 @@ module CSet =
   /// writes, compares against the pending set instead of the committed set.
   /// An equal target marks nothing.
   /// </summary>
-  let inline updateTo (target: seq<'T>) (set: cset<'T>) : bool =
-    set.UpdateTo target
+  let updateTo (target: seq<'T>) (set: cset<'T>) : bool = set.UpdateTo target
 
   /// <summary>
   /// Applies a batch of set operations (FDA <c>cset.Perform</c> parity). The
@@ -1717,7 +1716,7 @@ module CMap =
   /// pending writes, compares against the pending map instead of the committed
   /// map. An equal target marks nothing.
   /// </summary>
-  let inline updateTo (target: seq<'K * 'V>) (mapValue: cmap<'K, 'V>) : bool =
+  let updateTo (target: seq<'K * 'V>) (mapValue: cmap<'K, 'V>) : bool =
     mapValue.UpdateTo target
 
   /// <summary>
@@ -2699,8 +2698,7 @@ module CList =
   /// writes, compares against the pending list instead of the committed list.
   /// An equal target marks nothing.
   /// </summary>
-  let inline updateTo (target: 'T[]) (list: clist<'T>) : bool =
-    list.UpdateTo target
+  let updateTo (target: 'T[]) (list: clist<'T>) : bool = list.UpdateTo target
 
   /// <summary>
   /// Applies a batch of list operations (FDA <c>clist.Perform</c> parity). The

@@ -786,6 +786,142 @@ let ``Transaction CList updateTo compares against pending journal and Set``() =
   Assert.Equal<int[]>([| 1; 2 |], AList.toArray(CList.value listValue))
 
 [<Fact>]
+let ``Transaction CMap AddOrUpdate then Remove on existing key removes key``() =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+  let mutable matchedWithout1 = true
+
+  Transaction.run(fun () ->
+    mapValue.AddOrUpdate 1 99
+    mapValue.Remove 1
+    matchedWithout1 <- CMap.updateTo [ 2, 20 ] mapValue)
+  |> ignore
+
+  Assert.False(matchedWithout1)
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
+let ``Transaction updateTo handles single-pass sequences without re-enumeration``
+  ()
+  =
+  let singlePass(items: 'T[]) : seq<'T> =
+    let mutable used = false
+
+    seq {
+      if used then
+        invalidOp "sequence was enumerated more than once"
+
+      used <- true
+      yield! items
+    }
+
+  let setValue = CSet.ofSeq [ 1; 2 ]
+
+  Transaction.run(fun () ->
+    CSet.set (Set.ofList [ 10; 20 ]) setValue
+    Assert.True(CSet.updateTo (singlePass [| 1; 2; 3 |]) setValue)
+    Assert.False(CSet.updateTo (seq [ 1; 2; 3 ]) setValue))
+  |> ignore
+
+  Assert.Equal<Set<int>>(
+    Set.ofList [ 1; 2; 3 ],
+    ASet.toSet(CSet.value setValue)
+  )
+
+  let mapValue = CMap.ofSeq [ 1, 10 ]
+
+  Transaction.run(fun () ->
+    mapValue.Set(singlePass [| 2, 20; 3, 30 |])
+    Assert.False(CMap.updateTo [ 2, 20; 3, 30 ] mapValue)
+    Assert.True(CMap.updateTo (singlePass [| 4, 40 |]) mapValue)
+    Assert.False(CMap.updateTo [ 4, 40 ] mapValue))
+  |> ignore
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 4, 40 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+  let listValue = CList.ofSeq [ 1; 2 ]
+
+  Transaction.run(fun () ->
+    listValue.Set(singlePass [| 7; 8; 9 |])
+    Assert.False(CList.updateTo [| 7; 8; 9 |] listValue)
+    Assert.True(CList.updateTo [| 7; 8 |] listValue))
+  |> ignore
+
+  Assert.Equal<int[]>([| 7; 8 |], AList.toArray(CList.value listValue))
+
+[<Fact>]
+let ``Transaction repeated updateTo reuses materialized pending state without copying``
+  ()
+  =
+  let items = Array.init 1000 id
+  let setTarget = System.Collections.Generic.HashSet<int>(items)
+  let setValue = CSet.ofSeq [ 0 ]
+
+  let mutable setAlloc = 0L
+
+  Transaction.run(fun () ->
+    CSet.updateTo (seq items) setValue |> ignore
+    // Warm up
+    CSet.updateTo setTarget setValue |> ignore
+    let before = System.GC.GetAllocatedBytesForCurrentThread()
+
+    for _ in 1..10 do
+      Assert.False(CSet.updateTo setTarget setValue)
+
+    setAlloc <- System.GC.GetAllocatedBytesForCurrentThread() - before)
+  |> ignore
+
+  Assert.Equal(0L, setAlloc)
+
+  let listValue = CList.ofSeq [ 0 ]
+  let mutable listAlloc = 0L
+
+  Transaction.run(fun () ->
+    listValue.Set(seq items)
+    // Materialize once
+    CList.updateTo items listValue |> ignore
+    let before = System.GC.GetAllocatedBytesForCurrentThread()
+
+    for _ in 1..10 do
+      Assert.False(CList.updateTo items listValue)
+
+    listAlloc <- System.GC.GetAllocatedBytesForCurrentThread() - before)
+  |> ignore
+
+  Assert.Equal(0L, listAlloc)
+
+  let pairs = Array.init 1000 (fun i -> i, i * 2)
+  let mapValue = CMap.ofSeq [ 0, 0 ]
+  let mutable mapAlloc1 = 0L
+  let mutable mapAlloc10 = 0L
+
+  Transaction.run(fun () ->
+    mapValue.Set(seq pairs)
+    // Materialize pendingMap once on the first call
+    Assert.False(CMap.updateTo pairs mapValue)
+    let b1 = System.GC.GetAllocatedBytesForCurrentThread()
+    Assert.False(CMap.updateTo pairs mapValue)
+    mapAlloc1 <- System.GC.GetAllocatedBytesForCurrentThread() - b1
+
+    let b10 = System.GC.GetAllocatedBytesForCurrentThread()
+
+    for _ in 1..10 do
+      Assert.False(CMap.updateTo pairs mapValue)
+
+    mapAlloc10 <- System.GC.GetAllocatedBytesForCurrentThread() - b10)
+  |> ignore
+
+  // Verify pendingMap is reused: each subsequent call does not allocate an
+  // extra pendingMap + pendingArr copy (so 10x stays bounded near 10 * 1x).
+  Assert.True(mapAlloc10 <= mapAlloc1 * 11L + 1024L)
+
+[<Fact>]
 let ``Transaction batches set updates``() =
   let setValue = CSet.ofSeq [ 1; 2 ]
 

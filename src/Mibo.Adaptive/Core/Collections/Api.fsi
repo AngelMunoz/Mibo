@@ -611,7 +611,7 @@ module CSet =
   /// writes, compares against the pending set instead of the committed set.
   /// An equal target marks nothing.
   /// </summary>
-  val inline updateTo: target: 'T seq -> set: cset<'T> -> bool
+  val updateTo: target: 'T seq -> set: cset<'T> -> bool
   /// <summary>
   /// Applies a batch of set operations (FDA <c>cset.Perform</c> parity). The
   /// batch is applied atomically: sinks receive one net delta. Adding and
@@ -1426,7 +1426,7 @@ module CMap =
   /// pending writes, compares against the pending map instead of the committed
   /// map. An equal target marks nothing.
   /// </summary>
-  val inline updateTo:
+  val updateTo:
     target: ('K * 'V) seq -> mapValue: cmap<'K, 'V> -> bool when 'K: equality
 
   /// <summary>
@@ -2154,7 +2154,7 @@ module CList =
   /// writes, compares against the pending list instead of the committed list.
   /// An equal target marks nothing.
   /// </summary>
-  val inline updateTo: target: 'T array -> list: clist<'T> -> bool
+  val updateTo: target: 'T array -> list: clist<'T> -> bool
   /// <summary>
   /// Applies a batch of list operations (FDA <c>clist.Perform</c> parity). The
   /// operations are positional and applied in order; the batch is atomic
