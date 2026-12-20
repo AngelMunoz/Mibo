@@ -127,7 +127,10 @@ Transaction.run (fun () ->
 ```
 
 Note: changes inside a transaction are applied at commit — reads _inside_ the transaction
-still see the pre-transaction values.
+still see the pre-transaction values. `CVal.UpdateTo`, `CSet.updateTo`, `CMap.updateTo`,
+and `CList.updateTo` compare against the in-flight pending state when writes are pending
+in the active transaction, so reverting changes in the same transaction commits the final
+target.
 
 However, transactions are not strictly necessary: writes outside a transaction apply immediately.
 They are useful for batching multiple writes into one notification delivery.

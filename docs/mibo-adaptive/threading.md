@@ -18,7 +18,7 @@ Transaction.run resize
 // both changes apply atomically at commit
 ```
 
-Changes inside a transaction apply at commit; reads *inside* the transaction still see the pre-transaction values. Transactions are not strictly necessary (writes outside a transaction apply immediately); they are useful for batching multiple writes so dependents learn about the change once, not once per write.
+Changes inside a transaction apply at commit; reads *inside* the transaction still see the pre-transaction values. `CVal.UpdateTo`, `CSet.updateTo`, `CMap.updateTo`, and `CList.updateTo` are the exception for their equality checks: inside an active transaction with pending writes, they compare against the in-flight pending state so reverting changes in the same transaction commits the final target. Transactions are not strictly necessary (writes outside a transaction apply immediately); they are useful for batching multiple writes so dependents learn about the change once, not once per write.
 
 On failure, a transaction aborts at the first exception: applied entries roll back, and deltas already consumed from collections stay consumed (they are not re-applied).
 

@@ -63,7 +63,9 @@ Hold these in all core changes; violating any of them breaks the design:
    additional adaptive inputs (the `subA`/`takeA`/`skipA` bounds do), so a
    source-version gate would be unsound — it rebuilds on every read by design.
 6. **Transactions defer application**: writes inside `Transaction.run` apply at commit;
-   reads inside see pre-transaction values.
+   reads inside see pre-transaction values. `CVal.UpdateTo`, `CSet.updateTo`,
+   `CMap.updateTo`, and `CList.updateTo` compare against the pending transaction state
+   so reverting changes in the same transaction commits the final target.
 
 If a change requires breaking an invariant, that is a design change — get explicit sign-off
 from the user before proceeding.

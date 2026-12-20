@@ -629,6 +629,413 @@ let ``Transaction rollback on exception``() =
   Assert.Equal(1, AVal.getValue(CVal.value value))
 
 [<Fact>]
+let ``Transaction UpdateTo compares against pendingValue when reverting A to B to A``
+  ()
+  =
+  let value = CVal.create 100
+  let initialVersion = (CVal.value value).Version
+  let mutable firstChanged = false
+  let mutable secondChanged = false
+
+  Transaction.run(fun () ->
+    firstChanged <- value.UpdateTo(0)
+    secondChanged <- value.UpdateTo(100))
+  |> ignore
+
+  Assert.True(firstChanged)
+  Assert.True(secondChanged)
+  Assert.Equal(100, AVal.getValue(CVal.value value))
+  Assert.Equal(initialVersion, (CVal.value value).Version)
+
+[<Fact>]
+let ``Transaction UpdateTo returns false when writing same pendingValue``() =
+  let value = CVal.create 100
+  let mutable firstChanged = false
+  let mutable secondChanged = false
+
+  Transaction.run(fun () ->
+    firstChanged <- value.UpdateTo(0)
+    secondChanged <- value.UpdateTo(0))
+  |> ignore
+
+  Assert.True(firstChanged)
+  Assert.False(secondChanged)
+  Assert.Equal(0, AVal.getValue(CVal.value value))
+
+[<Fact>]
+let ``Transaction UpdateTo after Set compares against pendingValue``() =
+  let value = CVal.create 100
+  let mutable reverted = false
+
+  Transaction.run(fun () ->
+    value.Set(0)
+    reverted <- value.UpdateTo(100))
+  |> ignore
+
+  Assert.True(reverted)
+  Assert.Equal(100, AVal.getValue(CVal.value value))
+
+[<Fact>]
+let ``Transaction UpdateTo with no change keeps committed value and returns false``
+  ()
+  =
+  let value = CVal.create 100
+  let initialVersion = (CVal.value value).Version
+  let mutable changed = true
+
+  Transaction.run(fun () -> changed <- value.UpdateTo(100)) |> ignore
+
+  Assert.False(changed)
+  Assert.Equal(100, AVal.getValue(CVal.value value))
+  Assert.Equal(initialVersion, (CVal.value value).Version)
+
+[<Fact>]
+let ``Transaction CSet updateTo compares against pending journal and Set``() =
+  let setValue = CSet.ofSeq [ 1; 2 ]
+  let mutable revertedAfterAdd = false
+  let mutable matchedAfterAdd = true
+
+  Transaction.run(fun () ->
+    setValue.Add 3
+    matchedAfterAdd <- CSet.updateTo (seq [ 1; 2; 3 ]) setValue
+    revertedAfterAdd <- CSet.updateTo (seq [ 1; 2 ]) setValue)
+  |> ignore
+
+  Assert.False(matchedAfterAdd)
+  Assert.True(revertedAfterAdd)
+  Assert.Equal<Set<int>>(Set.ofList [ 1; 2 ], ASet.toSet(CSet.value setValue))
+
+  let mutable revertedAfterSet = false
+  let mutable matchedAfterSet = true
+
+  Transaction.run(fun () ->
+    setValue.Set(seq [ 10; 20 ])
+    matchedAfterSet <- CSet.updateTo (seq [ 10; 20 ]) setValue
+    revertedAfterSet <- CSet.updateTo (seq [ 1; 2 ]) setValue)
+  |> ignore
+
+  Assert.False(matchedAfterSet)
+  Assert.True(revertedAfterSet)
+  Assert.Equal<Set<int>>(Set.ofList [ 1; 2 ], ASet.toSet(CSet.value setValue))
+
+[<Fact>]
+let ``CSet updateTo replaces correctly when target HashSet uses custom comparer``
+  ()
+  =
+  let setValue = CSet.ofSeq [ "a" ]
+
+  let target =
+    System.Collections.Generic.HashSet<string>(
+      [ "A" ],
+      StringComparer.OrdinalIgnoreCase
+    )
+
+  Assert.True(CSet.updateTo target setValue)
+  Assert.Equal<Set<string>>(Set.ofList [ "A" ], ASet.toSet(CSet.value setValue))
+
+[<Fact>]
+let ``Transaction CMap updateTo compares against pending journal and Set``() =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+  let mutable matchedAfterWrite = true
+  let mutable revertedAfterWrite = false
+
+  Transaction.run(fun () ->
+    mapValue.AddOrUpdate 3 30
+    mapValue.AddOrUpdate 1 99
+    matchedAfterWrite <- CMap.updateTo [ 1, 99; 2, 20; 3, 30 ] mapValue
+    revertedAfterWrite <- CMap.updateTo [ 1, 10; 2, 20 ] mapValue)
+  |> ignore
+
+  Assert.False(matchedAfterWrite)
+  Assert.True(revertedAfterWrite)
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 1, 10; 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+  let mutable matchedAfterSet = true
+  let mutable revertedAfterSet = false
+
+  Transaction.run(fun () ->
+    mapValue.Set [ 5, 50 ]
+    matchedAfterSet <- CMap.updateTo [ 5, 50 ] mapValue
+    revertedAfterSet <- CMap.updateTo [ 1, 10; 2, 20 ] mapValue)
+  |> ignore
+
+  Assert.False(matchedAfterSet)
+  Assert.True(revertedAfterSet)
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 1, 10; 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
+let ``Transaction CList updateTo compares against pending journal and Set``() =
+  let listValue = CList.ofSeq [ 1; 2 ]
+  let mutable matchedAfterAppend = true
+  let mutable revertedAfterAppend = false
+
+  Transaction.run(fun () ->
+    listValue.Append 3
+    matchedAfterAppend <- CList.updateTo [| 1; 2; 3 |] listValue
+    revertedAfterAppend <- CList.updateTo [| 1; 2 |] listValue)
+  |> ignore
+
+  Assert.False(matchedAfterAppend)
+  Assert.True(revertedAfterAppend)
+  Assert.Equal<int[]>([| 1; 2 |], AList.toArray(CList.value listValue))
+
+  let mutable matchedAfterClear = true
+  let mutable revertedAfterClear = false
+
+  Transaction.run(fun () ->
+    listValue.Clear()
+    matchedAfterClear <- CList.updateTo [||] listValue
+    revertedAfterClear <- CList.updateTo [| 1; 2 |] listValue)
+  |> ignore
+
+  Assert.False(matchedAfterClear)
+  Assert.True(revertedAfterClear)
+  Assert.Equal<int[]>([| 1; 2 |], AList.toArray(CList.value listValue))
+
+[<Fact>]
+let ``Transaction CMap AddOrUpdate then Remove on existing key removes key at commit``
+  ()
+  =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+
+  Transaction.run(fun () ->
+    mapValue.AddOrUpdate 1 99
+    mapValue.Remove 1)
+  |> ignore
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
+let ``Posted CMap AddOrUpdate then Remove on existing key removes key``() =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+  CMap.postAddOrUpdate 1 99 mapValue
+  CMap.postRemove 1 mapValue
+  Posting.pump()
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
+let ``Transaction updateTo does not retain old references after abort or set override``
+  ()
+  =
+  let runSetAbort(setValue: cset<obj>) : WeakReference =
+    let sentinel = obj()
+
+    Assert.Throws<exn>(fun () ->
+      Transaction.run(fun () ->
+        CSet.updateTo [ sentinel ] setValue |> ignore
+        failwith "abort")
+      |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runMapAbort(mapValue: cmap<int, obj>) : WeakReference =
+    let sentinel = obj()
+
+    Assert.Throws<exn>(fun () ->
+      Transaction.run(fun () ->
+        CMap.updateTo [ 1, sentinel ] mapValue |> ignore
+        failwith "abort")
+      |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runMapSupersededBySet(mapValue: cmap<int, obj>) : WeakReference =
+    let sentinel = obj()
+
+    Transaction.run(fun () ->
+      CMap.updateTo [ 1, sentinel ] mapValue |> ignore
+      mapValue.Set [])
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runSetJournalSuperseded(setValue: cset<obj>) : WeakReference =
+    let sentinel = obj()
+
+    Transaction.run(fun () ->
+      setValue.Add sentinel
+      CSet.updateTo [] setValue |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runMapJournalSuperseded(mapValue: cmap<int, obj>) : WeakReference =
+    let sentinel = obj()
+
+    Transaction.run(fun () ->
+      mapValue.AddOrUpdate 1 sentinel
+      CMap.updateTo [] mapValue |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let setValue = CSet.empty<obj>
+  let setWeak = runSetAbort setValue
+  let setJournalWeak = runSetJournalSuperseded setValue
+  let mapValue = CMap.empty<int, obj>
+  let mapAbortWeak = runMapAbort mapValue
+  let mapOverrideWeak = runMapSupersededBySet mapValue
+  let mapJournalWeak = runMapJournalSuperseded mapValue
+
+  GC.Collect()
+  GC.WaitForPendingFinalizers()
+  GC.Collect()
+
+  Assert.False(setWeak.IsAlive)
+  Assert.False(setJournalWeak.IsAlive)
+  Assert.False(mapAbortWeak.IsAlive)
+  Assert.False(mapOverrideWeak.IsAlive)
+  Assert.False(mapJournalWeak.IsAlive)
+  GC.KeepAlive(setValue)
+  GC.KeepAlive(mapValue)
+
+[<Fact>]
+let ``Transaction CMap AddOrUpdate then Remove on existing key removes key``() =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+  let mutable matchedWithout1 = true
+
+  Transaction.run(fun () ->
+    mapValue.AddOrUpdate 1 99
+    mapValue.Remove 1
+    matchedWithout1 <- CMap.updateTo [ 2, 20 ] mapValue)
+  |> ignore
+
+  Assert.False(matchedWithout1)
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
+let ``Transaction updateTo handles single-pass sequences without re-enumeration``
+  ()
+  =
+  let singlePass(items: 'T[]) : seq<'T> =
+    let mutable used = false
+
+    seq {
+      if used then
+        invalidOp "sequence was enumerated more than once"
+
+      used <- true
+      yield! items
+    }
+
+  let setValue = CSet.ofSeq [ 1; 2 ]
+
+  Transaction.run(fun () ->
+    CSet.set (Set.ofList [ 10; 20 ]) setValue
+    Assert.True(CSet.updateTo (singlePass [| 1; 2; 3 |]) setValue)
+    Assert.False(CSet.updateTo (seq [ 1; 2; 3 ]) setValue))
+  |> ignore
+
+  Assert.Equal<Set<int>>(
+    Set.ofList [ 1; 2; 3 ],
+    ASet.toSet(CSet.value setValue)
+  )
+
+  let mapValue = CMap.ofSeq [ 1, 10 ]
+
+  Transaction.run(fun () ->
+    mapValue.Set(singlePass [| 2, 20; 3, 30 |])
+    Assert.False(CMap.updateTo [ 2, 20; 3, 30 ] mapValue)
+    Assert.True(CMap.updateTo (singlePass [| 4, 40 |]) mapValue)
+    Assert.False(CMap.updateTo [ 4, 40 ] mapValue))
+  |> ignore
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 4, 40 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+  let listValue = CList.ofSeq [ 1; 2 ]
+
+  Transaction.run(fun () ->
+    listValue.Set(singlePass [| 7; 8; 9 |])
+    Assert.False(CList.updateTo [| 7; 8; 9 |] listValue)
+    Assert.True(CList.updateTo [| 7; 8 |] listValue))
+  |> ignore
+
+  Assert.Equal<int[]>([| 7; 8 |], AList.toArray(CList.value listValue))
+
+[<Fact>]
+let ``Transaction repeated updateTo reuses materialized pending state without copying``
+  ()
+  =
+  let items = Array.init 1000 id
+  let setTarget = System.Collections.Generic.HashSet<int>(items)
+  let setValue = CSet.ofSeq [ 0 ]
+
+  let mutable setAlloc = 0L
+
+  Transaction.run(fun () ->
+    CSet.updateTo (seq items) setValue |> ignore
+    // Warm up
+    CSet.updateTo setTarget setValue |> ignore
+    let before = System.GC.GetAllocatedBytesForCurrentThread()
+
+    for _ in 1..10 do
+      Assert.False(CSet.updateTo setTarget setValue)
+
+    setAlloc <- System.GC.GetAllocatedBytesForCurrentThread() - before)
+  |> ignore
+
+  Assert.Equal(0L, setAlloc)
+
+  let listValue = CList.ofSeq [ 0 ]
+  let mutable listAlloc = 0L
+
+  Transaction.run(fun () ->
+    listValue.Set(seq items)
+    // Materialize once
+    CList.updateTo items listValue |> ignore
+    let before = System.GC.GetAllocatedBytesForCurrentThread()
+
+    for _ in 1..10 do
+      Assert.False(CList.updateTo items listValue)
+
+    listAlloc <- System.GC.GetAllocatedBytesForCurrentThread() - before)
+  |> ignore
+
+  Assert.Equal(0L, listAlloc)
+
+  let pairs = Array.init 1000 (fun i -> i, i * 2)
+  let mapValue = CMap.ofSeq [ 0, 0 ]
+  let mutable mapAlloc = 0L
+
+  Transaction.run(fun () ->
+    mapValue.Set(seq pairs)
+    // Warm up scratchTargetMap and materialize pendingMap once
+    Assert.False(CMap.updateTo pairs mapValue)
+    let before = System.GC.GetAllocatedBytesForCurrentThread()
+
+    for _ in 1..10 do
+      Assert.False(CMap.updateTo pairs mapValue)
+
+    mapAlloc <- System.GC.GetAllocatedBytesForCurrentThread() - before)
+  |> ignore
+
+  Assert.Equal(0L, mapAlloc)
+
+[<Fact>]
 let ``Transaction batches set updates``() =
   let setValue = CSet.ofSeq [ 1; 2 ]
 

@@ -715,22 +715,11 @@ module CSet =
 
   /// <summary>
   /// Replaces the whole set and returns whether the content changed (FDA
-  /// <c>cset.UpdateTo</c> parity). An equal target marks nothing.
+  /// <c>cset.UpdateTo</c> parity). Inside an active transaction with pending
+  /// writes, compares against the pending set instead of the committed set.
+  /// An equal target marks nothing.
   /// </summary>
-  let inline updateTo (target: seq<'T>) (set: cset<'T>) : bool =
-    let targetSet = HashSet<'T>(target)
-    let view = ASet.getValue set
-    let mutable changed = view.Count <> targetSet.Count
-
-    if not changed then
-      for x in view do
-        if not(targetSet.Contains x) then
-          changed <- true
-
-    if changed then
-      set.Set target
-
-    changed
+  let updateTo (target: seq<'T>) (set: cset<'T>) : bool = set.UpdateTo target
 
   /// <summary>
   /// Applies a batch of set operations (FDA <c>cset.Perform</c> parity). The
@@ -1723,31 +1712,12 @@ module CMap =
   /// <summary>
   /// Replaces the whole map and returns whether the content changed (FDA
   /// <c>cmap.UpdateTo</c> parity; deviation: FDA merges with init/update, we
-  /// replace, matching <see cref="set"/>). An equal target marks nothing.
+  /// replace, matching <see cref="set"/>). Inside an active transaction with
+  /// pending writes, compares against the pending map instead of the committed
+  /// map. An equal target marks nothing.
   /// </summary>
-  let inline updateTo (target: seq<'K * 'V>) (mapValue: cmap<'K, 'V>) : bool =
-    let targetMap = Dictionary<'K, 'V>()
-
-    for k, v in target do
-      targetMap[k] <- v
-
-    let view = AMap.getValue mapValue
-    let mutable changed = view.Count <> targetMap.Count
-
-    if not changed then
-      for KeyValue(k, v) in view do
-        let mutable t = Unchecked.defaultof<'V>
-
-        if
-          not(targetMap.TryGetValue(k, &t))
-          || not(EqualityComparer<'V>.Default.Equals(t, v))
-        then
-          changed <- true
-
-    if changed then
-      mapValue.Set target
-
-    changed
+  let updateTo (target: seq<'K * 'V>) (mapValue: cmap<'K, 'V>) : bool =
+    mapValue.UpdateTo target
 
   /// <summary>
   /// Applies a batch of map operations (FDA <c>cmap.Perform</c> parity). The
@@ -2724,25 +2694,11 @@ module CList =
 
   /// <summary>
   /// Replaces the whole list and returns whether the content changed (FDA
-  /// <c>clist.UpdateTo</c> parity). An equal target marks nothing.
+  /// <c>clist.UpdateTo</c> parity). Inside an active transaction with pending
+  /// writes, compares against the pending list instead of the committed list.
+  /// An equal target marks nothing.
   /// </summary>
-  let inline updateTo (target: 'T[]) (list: clist<'T>) : bool =
-    let view = AList.getValue list
-    let mutable changed = view.Count <> target.Length
-
-    if not changed then
-      let mutable i = 0
-
-      while not changed && i < target.Length do
-        if not(EqualityComparer<'T>.Default.Equals(view[i], target[i])) then
-          changed <- true
-
-        i <- i + 1
-
-    if changed then
-      list.Set target
-
-    changed
+  let updateTo (target: 'T[]) (list: clist<'T>) : bool = list.UpdateTo target
 
   /// <summary>
   /// Applies a batch of list operations (FDA <c>clist.Perform</c> parity). The

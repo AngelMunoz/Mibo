@@ -87,6 +87,8 @@ type ChangeableSet<'T> =
   /// transaction (later writes of the batch are discarded; matches the
   /// list, docs/ALIST-DESIGN.md §3.3).</summary>
   member Set: newValue: 'T seq -> unit
+  /// Internal. Pending-aware replace used by <c>CSet.updateTo</c>.
+  member internal UpdateTo: target: 'T seq -> bool
   /// <summary>Adds an element. No-op when already present.</summary>
   member Add: item: 'T -> unit
   /// <summary>Removes an element. No-op when absent.</summary>
@@ -157,6 +159,8 @@ type ChangeableMap<'K, 'V when 'K: equality> =
   /// transaction (later writes of the batch are discarded; matches the
   /// list, docs/ALIST-DESIGN.md §3.3).</summary>
   member Set: newValue: ('K * 'V) seq -> unit
+  /// Internal. Pending-aware replace used by <c>CMap.updateTo</c>.
+  member internal UpdateTo: target: ('K * 'V) seq -> bool
   /// <summary>
   /// Posts an add or update. Safe from any thread: the operation is queued
   /// and returns immediately. The owner thread applies the queued
@@ -273,6 +277,8 @@ type ChangeableList<'T> =
   /// batch (docs/ALIST-DESIGN.md §3.3).
   /// </summary>
   member Set: newValues: 'T seq -> unit
+  /// Internal. Pending-aware replace used by <c>CList.updateTo</c>.
+  member internal UpdateTo: target: 'T array -> bool
   /// <summary>
   /// Posts an append. Safe from any thread: the operation is queued and
   /// returns immediately. The owner thread applies the queued operations at

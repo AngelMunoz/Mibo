@@ -332,8 +332,9 @@ type ChangeableValue<'T> =
   member GetValue: unit -> 'T
   /// <summary>
   /// Sets the current value and returns whether the value changed (FDA
-  /// <c>cval.UpdateTo</c> parity). A write with an equal value returns
-  /// <c>false</c> and marks nothing.
+  /// <c>cval.UpdateTo</c> parity). Inside an active transaction with a pending
+  /// write, compares against the pending value instead of the committed value.
+  /// A write with an equal value returns <c>false</c> and marks nothing.
   /// </summary>
   member UpdateTo: newValue: 'T -> bool
   interface IAdaptiveValue<'T>

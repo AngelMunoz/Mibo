@@ -807,11 +807,14 @@ type ChangeableValue<'T>(initial: 'T) =
 
   /// <summary>
   /// Sets the current value and returns whether the value changed (FDA
-  /// <c>cval.UpdateTo</c> parity). A write with an equal value returns
-  /// <c>false</c> and marks nothing.
+  /// <c>cval.UpdateTo</c> parity). Inside an active transaction with a pending
+  /// write, compares against the pending value instead of the committed value.
+  /// A write with an equal value returns <c>false</c> and marks nothing.
   /// </summary>
   member this.UpdateTo(newValue: 'T) : bool =
-    if EqualityComparer<'T>.Default.Equals(value, newValue) then
+    let current = if ctx.TxActive && hasPending then pendingValue else value
+
+    if EqualityComparer<'T>.Default.Equals(current, newValue) then
       false
     else
       this.Set newValue
