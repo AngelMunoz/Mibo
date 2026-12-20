@@ -786,6 +786,22 @@ let ``Transaction CList updateTo compares against pending journal and Set``() =
   Assert.Equal<int[]>([| 1; 2 |], AList.toArray(CList.value listValue))
 
 [<Fact>]
+let ``Transaction CMap AddOrUpdate then Remove on existing key removes key at commit``
+  ()
+  =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+
+  Transaction.run(fun () ->
+    mapValue.AddOrUpdate 1 99
+    mapValue.Remove 1)
+  |> ignore
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
 let ``Transaction CMap AddOrUpdate then Remove on existing key removes key``() =
   let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
   let mutable matchedWithout1 = true
@@ -898,28 +914,21 @@ let ``Transaction repeated updateTo reuses materialized pending state without co
 
   let pairs = Array.init 1000 (fun i -> i, i * 2)
   let mapValue = CMap.ofSeq [ 0, 0 ]
-  let mutable mapAlloc1 = 0L
-  let mutable mapAlloc10 = 0L
+  let mutable mapAlloc = 0L
 
   Transaction.run(fun () ->
     mapValue.Set(seq pairs)
-    // Materialize pendingMap once on the first call
+    // Warm up scratchTargetMap and materialize pendingMap once
     Assert.False(CMap.updateTo pairs mapValue)
-    let b1 = System.GC.GetAllocatedBytesForCurrentThread()
-    Assert.False(CMap.updateTo pairs mapValue)
-    mapAlloc1 <- System.GC.GetAllocatedBytesForCurrentThread() - b1
-
-    let b10 = System.GC.GetAllocatedBytesForCurrentThread()
+    let before = System.GC.GetAllocatedBytesForCurrentThread()
 
     for _ in 1..10 do
       Assert.False(CMap.updateTo pairs mapValue)
 
-    mapAlloc10 <- System.GC.GetAllocatedBytesForCurrentThread() - b10)
+    mapAlloc <- System.GC.GetAllocatedBytesForCurrentThread() - before)
   |> ignore
 
-  // Verify pendingMap is reused: each subsequent call does not allocate an
-  // extra pendingMap + pendingArr copy (so 10x stays bounded near 10 * 1x).
-  Assert.True(mapAlloc10 <= mapAlloc1 * 11L + 1024L)
+  Assert.Equal(0L, mapAlloc)
 
 [<Fact>]
 let ``Transaction batches set updates``() =

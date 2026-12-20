@@ -22,6 +22,7 @@
 ### Fixed
 
 - **Adaptive:** `CVal.UpdateTo`, `CSet.updateTo`, `CMap.updateTo`, and `CList.updateTo` now compare against pending writes inside a transaction, so reverting changes in the same transaction commits the final value.
+- **Adaptive:** `CMap.remove` after `CMap.addOrUpdate` on an existing key inside a transaction now removes the key at commit instead of keeping the pre-transaction entry.
 - **MonoGame:** DesktopGL screenshots now save with the correct top-down orientation.
 - **Raylib:** screenshot capture now flushes pending draw commands before it reads the frame.
 
