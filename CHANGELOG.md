@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- **Adaptive:** `CVal.UpdateTo` now compares against pending writes inside a transaction, so reverting a value in the same transaction commits the final value.
 - **MonoGame:** DesktopGL screenshots now save with the correct top-down orientation.
 - **Raylib:** screenshot capture now flushes pending draw commands before it reads the frame.
 
