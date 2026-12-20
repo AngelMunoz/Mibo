@@ -802,6 +802,72 @@ let ``Transaction CMap AddOrUpdate then Remove on existing key removes key at co
   )
 
 [<Fact>]
+let ``Posted CMap AddOrUpdate then Remove on existing key removes key``() =
+  let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
+  CMap.postAddOrUpdate 1 99 mapValue
+  CMap.postRemove 1 mapValue
+  Posting.pump()
+
+  Assert.Equal<Map<int, int>>(
+    Map.ofList [ 2, 20 ],
+    AMap.toMap(CMap.value mapValue)
+  )
+
+[<Fact>]
+let ``Transaction updateTo does not retain old references after abort or set override``
+  ()
+  =
+  let runSetAbort(setValue: cset<obj>) : WeakReference =
+    let sentinel = obj()
+
+    Assert.Throws<exn>(fun () ->
+      Transaction.run(fun () ->
+        CSet.updateTo [ sentinel ] setValue |> ignore
+        failwith "abort")
+      |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runMapAbort(mapValue: cmap<int, obj>) : WeakReference =
+    let sentinel = obj()
+
+    Assert.Throws<exn>(fun () ->
+      Transaction.run(fun () ->
+        CMap.updateTo [ 1, sentinel ] mapValue |> ignore
+        failwith "abort")
+      |> ignore)
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let runMapSupersededBySet(mapValue: cmap<int, obj>) : WeakReference =
+    let sentinel = obj()
+
+    Transaction.run(fun () ->
+      CMap.updateTo [ 1, sentinel ] mapValue |> ignore
+      mapValue.Set [])
+    |> ignore
+
+    WeakReference(sentinel)
+
+  let setValue = CSet.empty<obj>
+  let setWeak = runSetAbort setValue
+  let mapValue = CMap.empty<int, obj>
+  let mapAbortWeak = runMapAbort mapValue
+  let mapOverrideWeak = runMapSupersededBySet mapValue
+
+  GC.Collect()
+  GC.WaitForPendingFinalizers()
+  GC.Collect()
+
+  Assert.False(setWeak.IsAlive)
+  Assert.False(mapAbortWeak.IsAlive)
+  Assert.False(mapOverrideWeak.IsAlive)
+  GC.KeepAlive(setValue)
+  GC.KeepAlive(mapValue)
+
+[<Fact>]
 let ``Transaction CMap AddOrUpdate then Remove on existing key removes key``() =
   let mapValue = CMap.ofSeq [ 1, 10; 2, 20 ]
   let mutable matchedWithout1 = true

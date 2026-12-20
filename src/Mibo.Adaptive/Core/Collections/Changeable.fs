@@ -280,7 +280,10 @@ type ChangeableSet<'T>(initial: seq<'T>) =
 
     try
       if ctx.TxActive then
-        hasPendingSet <- false
+        if hasPendingSet then
+          pendingSet.Clear()
+          hasPendingSet <- false
+
         pendingValue <- ValueSome newValue
         // A full replace discards the journaled deltas of this batch.
         journalCount <- 0
@@ -401,6 +404,9 @@ type ChangeableSet<'T>(initial: seq<'T>) =
 
       changed
     finally
+      if not(isNull scratchTargetSet) then
+        scratchTargetSet.Clear()
+
       ctx.ReleaseOwner()
 
   /// <summary>Adds an element. No-op when already present.</summary>
@@ -571,6 +577,7 @@ type ChangeableSet<'T>(initial: seq<'T>) =
         hasPendingSet <- false
         pendingValue <- ValueNone
         this.ApplySet pendingSet
+        pendingSet.Clear()
       else
         match pendingValue with
         | ValueSome newValue ->
@@ -579,7 +586,10 @@ type ChangeableSet<'T>(initial: seq<'T>) =
         | ValueNone -> ()
 
     member this.Abort() =
-      hasPendingSet <- false
+      if hasPendingSet then
+        pendingSet.Clear()
+        hasPendingSet <- false
+
       pendingValue <- ValueNone
       journalCount <- 0
       flushEnqueued <- false
@@ -719,39 +729,32 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
   member private this.ApplyDict(newMap: Dictionary<'K, 'V>) =
     outDelta.Clear()
 
-    let mutable de = data.GetEnumerator()
-
-    while de.MoveNext() do
-      let k = de.Current.Key
-
-      if not(newMap.ContainsKey k) then
-        outDelta.Rems <- Collections.bufferAppend outDelta.Rems k
+    for kv in data do
+      if not(newMap.ContainsKey kv.Key) then
+        outDelta.Rems <- Collections.bufferAppend outDelta.Rems kv.Key
 
     for i in 0 .. outDelta.Rems.Count - 1 do
       data.Remove outDelta.Rems.Items[i] |> ignore
 
-    let mutable ne = newMap.GetEnumerator()
-
-    while ne.MoveNext() do
-      let kv = ne.Current
-      let k = kv.Key
-      let v = kv.Value
+    for kv in newMap do
       let mutable old = Unchecked.defaultof<'V>
 
       if
-        data.TryGetValue(k, &old) && EqualityComparer<'V>.Default.Equals(old, v)
+        data.TryGetValue(kv.Key, &old)
+        && EqualityComparer<'V>.Default.Equals(old, kv.Value)
       then
         ()
       else
-        data[k] <- v
-        outDelta.Sets <- Collections.bufferAppend outDelta.Sets (struct (k, v))
+        data[kv.Key] <- kv.Value
+
+        outDelta.Sets <-
+          Collections.bufferAppend outDelta.Sets (struct (kv.Key, kv.Value))
 
     this.PushAndBump()
 
-  member private this.ReplayJournal() : int =
+  member private this.ReplayJournal() =
     scratchSets.Clear()
     scratchRems.Clear()
-    let mutable addedCount = 0
     let mutable i = 0
 
     while i < journalCount do
@@ -759,21 +762,14 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
 
       if isSet then
         scratchRems.Remove k |> ignore
-
-        if not(scratchSets.ContainsKey k) && not(data.ContainsKey k) then
-          addedCount <- addedCount + 1
-
         scratchSets[k] <- v
       else
-        if scratchSets.Remove k && not(data.ContainsKey k) then
-          addedCount <- addedCount - 1
+        scratchSets.Remove k |> ignore
 
         if data.ContainsKey k then
           scratchRems.Add k |> ignore
 
       i <- i + 1
-
-    addedCount
 
   member private this.CommitJournal() =
     // The current batch's flush is already enqueued (we are running from
@@ -781,22 +777,22 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
     flushEnqueued <- false
 
     if journalCount > 0 then
-      this.ReplayJournal() |> ignore
+      this.ReplayJournal()
       outDelta.Clear()
 
-      for KeyValue(k, v) in scratchSets do
+      for kv in scratchSets do
         let mutable old = Unchecked.defaultof<'V>
 
         if
-          data.TryGetValue(k, &old)
-          && EqualityComparer<'V>.Default.Equals(old, v)
+          data.TryGetValue(kv.Key, &old)
+          && EqualityComparer<'V>.Default.Equals(old, kv.Value)
         then
           ()
         else
-          data[k] <- v
+          data[kv.Key] <- kv.Value
 
           outDelta.Sets <-
-            Collections.bufferAppend outDelta.Sets (struct (k, v))
+            Collections.bufferAppend outDelta.Sets (struct (kv.Key, kv.Value))
 
       for k in scratchRems do
         data.Remove k |> ignore
@@ -849,7 +845,10 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
 
     try
       if ctx.TxActive then
-        hasPendingMap <- false
+        if hasPendingMap then
+          pendingMap.Clear()
+          hasPendingMap <- false
+
         pendingValue <- ValueSome newValue
         // A full replace discards the journaled deltas of this batch.
         journalCount <- 0
@@ -897,17 +896,15 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
           if pendingMap.Count <> targetMap.Count then
             changed <- true
           else
-            let mutable e = pendingMap.GetEnumerator()
+            for kv in pendingMap do
+              if not changed then
+                let mutable tv = Unchecked.defaultof<'V>
 
-            while not changed && e.MoveNext() do
-              let kv = e.Current
-              let mutable tv = Unchecked.defaultof<'V>
-
-              if
-                not(targetMap.TryGetValue(kv.Key, &tv))
-                || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
-              then
-                changed <- true
+                if
+                  not(targetMap.TryGetValue(kv.Key, &tv))
+                  || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
+                then
+                  changed <- true
         else
           match pendingValue with
           | ValueSome pv ->
@@ -925,81 +922,76 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
             if pendingMap.Count <> targetMap.Count then
               changed <- true
             else
-              let mutable e = pendingMap.GetEnumerator()
+              for kv in pendingMap do
+                if not changed then
+                  let mutable tv = Unchecked.defaultof<'V>
 
-              while not changed && e.MoveNext() do
-                let kv = e.Current
-                let mutable tv = Unchecked.defaultof<'V>
-
-                if
-                  not(targetMap.TryGetValue(kv.Key, &tv))
-                  || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
-                then
-                  changed <- true
+                  if
+                    not(targetMap.TryGetValue(kv.Key, &tv))
+                    || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
+                  then
+                    changed <- true
           | ValueNone when journalCount > 0 ->
-            let addedCount = this.ReplayJournal()
+            this.ReplayJournal()
+            let mutable addedCount = 0
+
+            for kv in scratchSets do
+              if not(data.ContainsKey kv.Key) then
+                addedCount <- addedCount + 1
+
             let effectiveCount = data.Count + addedCount - scratchRems.Count
             changed <- effectiveCount <> targetMap.Count
 
             if not changed then
-              let mutable de = data.GetEnumerator()
-
-              while not changed && de.MoveNext() do
-                let kv = de.Current
-                let k = kv.Key
-
+              for kv in data do
                 if
-                  not(scratchRems.Contains k) && not(scratchSets.ContainsKey k)
+                  not changed
+                  && not(scratchRems.Contains kv.Key)
+                  && not(scratchSets.ContainsKey kv.Key)
                 then
                   let mutable tv = Unchecked.defaultof<'V>
 
                   if
-                    not(targetMap.TryGetValue(k, &tv))
+                    not(targetMap.TryGetValue(kv.Key, &tv))
                     || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
                   then
                     changed <- true
 
             if not changed then
-              let mutable se = scratchSets.GetEnumerator()
+              for kv in scratchSets do
+                if not changed then
+                  let mutable tv = Unchecked.defaultof<'V>
 
-              while not changed && se.MoveNext() do
-                let kv = se.Current
-                let mutable tv = Unchecked.defaultof<'V>
-
-                if
-                  not(targetMap.TryGetValue(kv.Key, &tv))
-                  || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
-                then
-                  changed <- true
+                  if
+                    not(targetMap.TryGetValue(kv.Key, &tv))
+                    || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
+                  then
+                    changed <- true
           | ValueNone ->
             if data.Count <> targetMap.Count then
               changed <- true
             else
-              let mutable de = data.GetEnumerator()
+              for kv in data do
+                if not changed then
+                  let mutable tv = Unchecked.defaultof<'V>
 
-              while not changed && de.MoveNext() do
-                let kv = de.Current
-                let mutable tv = Unchecked.defaultof<'V>
-
-                if
-                  not(targetMap.TryGetValue(kv.Key, &tv))
-                  || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
-                then
-                  changed <- true
+                  if
+                    not(targetMap.TryGetValue(kv.Key, &tv))
+                    || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
+                  then
+                    changed <- true
       elif data.Count <> targetMap.Count then
         changed <- true
       else
-        let mutable de = data.GetEnumerator()
+        for kv in data do
+          if not changed then
+            let mutable tv = Unchecked.defaultof<'V>
 
-        while not changed && de.MoveNext() do
-          let kv = de.Current
-          let mutable tv = Unchecked.defaultof<'V>
-
-          if
-            not(targetMap.TryGetValue(kv.Key, &tv))
-            || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
-          then
-            changed <- true
+            if
+              not(targetMap.TryGetValue(kv.Key, &tv))
+              || not(EqualityComparer<'V>.Default.Equals(tv, kv.Value))
+            then
+              changed <- true
 
       if changed then
         if ctx.TxActive then
@@ -1008,10 +1000,7 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
           else
             pendingMap.Clear()
 
-          let mutable te = targetMap.GetEnumerator()
-
-          while te.MoveNext() do
-            let kv = te.Current
+          for kv in targetMap do
             pendingMap[kv.Key] <- kv.Value
 
           hasPendingMap <- true
@@ -1026,6 +1015,9 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
 
       changed
     finally
+      if not(isNull scratchTargetMap) then
+        scratchTargetMap.Clear()
+
       ctx.ReleaseOwner()
 
   // ---------------------------------------------------------------------
@@ -1085,7 +1077,9 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
           scratchRems.Remove key |> ignore
           scratchSets[key] <- value
         | MapPostOp.Remove key ->
-          if not(scratchSets.Remove key) && data.ContainsKey key then
+          scratchSets.Remove key |> ignore
+
+          if data.ContainsKey key then
             scratchRems.Add key |> ignore
 
         op <- postedOps.TryDequeue()
@@ -1185,6 +1179,7 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
         hasPendingMap <- false
         pendingValue <- ValueNone
         this.ApplyDict pendingMap
+        pendingMap.Clear()
       else
         match pendingValue with
         | ValueSome newValue ->
@@ -1193,7 +1188,10 @@ type ChangeableMap<'K, 'V when 'K: equality>(initial: seq<'K * 'V>) =
         | ValueNone -> ()
 
     member this.Abort() =
-      hasPendingMap <- false
+      if hasPendingMap then
+        pendingMap.Clear()
+        hasPendingMap <- false
+
       pendingValue <- ValueNone
       journalCount <- 0
       flushEnqueued <- false
