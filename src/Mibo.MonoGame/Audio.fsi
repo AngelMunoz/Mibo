@@ -55,11 +55,19 @@ type Source =
 /// (and whole banks) that never play in 3D.
 /// </para>
 /// </remarks>
+[<Struct>]
+type private SlotSpatialMode =
+  | Flat
+  | Native3D
+  | Manual3D
+
 type private SoundBankEntry = {
   Effect: SoundEffect
   Instances: SoundEffectInstance[]
   Emitters: AudioEmitter[]
-  SlotIs3D: bool[]
+  ManualEmitters: AudioEmitter3D[]
+  BaseVoices: Voice[]
+  SlotMode: SlotSpatialMode[]
   mutable Cursor: int
   mutable Has3D: bool
 }

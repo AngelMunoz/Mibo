@@ -74,6 +74,71 @@ module Audio =
     | ValueSome audio -> Cmd.ofEffect(Effect(fun _ -> audio.StopAllSounds()))
     | ValueNone -> Cmd.none
 
+  /// <summary>Sets the 3D listener pose and velocity (typically the active camera).</summary>
+  let setListener3D (ctx: GameContext) (listener: AudioListener3D) : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.SetListener3D listener))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Sets the active 3D spatialization configuration (default mode, attenuation model, distances, Doppler).</summary>
+  let setSpatialConfig
+    (ctx: GameContext)
+    (config: SpatialConfig3D)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.SetSpatialConfig config))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Plays a registered sound positioned in 3D space with the default voice and active spatial mode.</summary>
+  let play3D
+    (ctx: GameContext)
+    (key: string)
+    (emitter: AudioEmitter3D)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.Play3D(key, emitter)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Plays a registered sound positioned in 3D space with base voice knobs (Volume and Pitch; Pan comes from geometry) and the active spatial mode.</summary>
+  let play3DWith
+    (ctx: GameContext)
+    (key: string)
+    (emitter: AudioEmitter3D)
+    (voice: Voice)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.Play3D(key, emitter, voice)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Plays a registered sound positioned in 3D space with an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  let play3DInMode
+    (ctx: GameContext)
+    (key: string)
+    (emitter: AudioEmitter3D)
+    (mode: SpatialMode)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.Play3D(key, emitter, mode)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Plays a registered sound positioned in 3D space with base voice knobs and an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  let play3DWithMode
+    (ctx: GameContext)
+    (key: string)
+    (emitter: AudioEmitter3D)
+    (voice: Voice)
+    (mode: SpatialMode)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.Play3D(key, emitter, voice, mode)))
+    | ValueNone -> Cmd.none
+
   /// <summary>Starts the music registered under <paramref name="key"/> as the background track, looping. Replaces the track that is playing.</summary>
   /// <param name="ctx">The game context.</param>
   /// <param name="key">The key the track was registered under in the bank.</param>

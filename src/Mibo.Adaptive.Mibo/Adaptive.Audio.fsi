@@ -56,6 +56,26 @@ type AudioSurface =
   member inline playWith: key: string * voice: Voice -> unit
   /// <summary>Stops every playing sound effect. Music keeps playing.</summary>
   member inline stopAll: unit -> unit
+  /// <summary>Sets the 3D listener pose and velocity (typically the active camera).</summary>
+  member inline setListener3D: listener: AudioListener3D -> unit
+  /// <summary>Sets the active 3D spatialization configuration (default mode, attenuation model, distances, Doppler).</summary>
+  member inline setSpatialConfig: config: SpatialConfig3D -> unit
+  /// <summary>Plays a registered sound positioned in 3D space with the default voice and active spatial mode.</summary>
+  member inline play3D: key: string * emitter: AudioEmitter3D -> unit
+
+  /// <summary>Plays a registered sound positioned in 3D space with base voice knobs (Volume and Pitch; Pan comes from geometry) and the active spatial mode.</summary>
+  member inline play3D:
+    key: string * emitter: AudioEmitter3D * voice: Voice -> unit
+
+  /// <summary>Plays a registered sound positioned in 3D space with an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  member inline play3D:
+    key: string * emitter: AudioEmitter3D * mode: SpatialMode -> unit
+
+  /// <summary>Plays a registered sound positioned in 3D space with base voice knobs and an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  member inline play3D:
+    key: string * emitter: AudioEmitter3D * voice: Voice * mode: SpatialMode ->
+      unit
+
   /// <summary>Starts the music registered under <paramref name="key"/> as the background track, looping. Replaces the track that is playing.</summary>
   /// <param name="key">The key the track was registered under in the bank.</param>
   member inline playMusic: key: string -> unit

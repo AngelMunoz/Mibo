@@ -14,7 +14,11 @@ open Mibo.Audio
 type private SoundBankEntry = {
   Source: Sound
   Aliases: Sound[]
+  Emitters: AudioEmitter3D[]
+  BaseVoices: Voice[]
+  SlotIs3D: bool[]
   mutable Cursor: int
+  mutable Has3D: bool
 }
 
 /// <summary>The state of the single music channel, tracked because raylib cannot distinguish a paused stream from a stopped one.</summary>

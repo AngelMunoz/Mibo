@@ -47,6 +47,40 @@ module Audio =
   /// <summary>Stops every playing sound effect. Music keeps playing.</summary>
   /// <param name="ctx">The game context.</param>
   val stopAll: ctx: GameContext -> Cmd<'Msg>
+  /// <summary>Sets the 3D listener pose and velocity (typically the active camera).</summary>
+  val setListener3D: ctx: GameContext -> listener: AudioListener3D -> Cmd<'Msg>
+  /// <summary>Sets the active 3D spatialization configuration (default mode, attenuation model, distances, Doppler).</summary>
+  val setSpatialConfig: ctx: GameContext -> config: SpatialConfig3D -> Cmd<'Msg>
+
+  /// <summary>Plays a registered sound positioned in 3D space with the default voice and active spatial mode.</summary>
+  val play3D:
+    ctx: GameContext -> key: string -> emitter: AudioEmitter3D -> Cmd<'Msg>
+
+  /// <summary>Plays a registered sound positioned in 3D space with base voice knobs (Volume and Pitch; Pan comes from geometry) and the active spatial mode.</summary>
+  val play3DWith:
+    ctx: GameContext ->
+    key: string ->
+    emitter: AudioEmitter3D ->
+    voice: Voice ->
+      Cmd<'Msg>
+
+  /// <summary>Plays a registered sound positioned in 3D space with an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  val play3DInMode:
+    ctx: GameContext ->
+    key: string ->
+    emitter: AudioEmitter3D ->
+    mode: SpatialMode ->
+      Cmd<'Msg>
+
+  /// <summary>Plays a registered sound positioned in 3D space with base voice knobs and an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  val play3DWithMode:
+    ctx: GameContext ->
+    key: string ->
+    emitter: AudioEmitter3D ->
+    voice: Voice ->
+    mode: SpatialMode ->
+      Cmd<'Msg>
+
   /// <summary>Starts the music registered under <paramref name="key"/> as the background track, looping. Replaces the track that is playing.</summary>
   /// <param name="ctx">The game context.</param>
   /// <param name="key">The key the track was registered under in the bank.</param>

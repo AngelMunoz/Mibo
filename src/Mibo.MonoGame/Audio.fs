@@ -74,11 +74,19 @@ type Source =
 /// (and whole banks) that never play in 3D.
 /// </para>
 /// </remarks>
+[<Struct>]
+type private SlotSpatialMode =
+  | Flat
+  | Native3D
+  | Manual3D
+
 type private SoundBankEntry = {
   Effect: SoundEffect
   Instances: SoundEffectInstance[]
   Emitters: AudioEmitter[]
-  SlotIs3D: bool[]
+  ManualEmitters: AudioEmitter3D[]
+  BaseVoices: Voice[]
+  SlotMode: SlotSpatialMode[]
   mutable Cursor: int
   mutable Has3D: bool
 }
@@ -189,9 +197,22 @@ type AudioService(content: ContentManager) =
   let mutable fadeDuration = 0.0f
   let mutable fadeStopOnComplete = false
 
-  // 3D audio: where the listener hears from. Live 3D plays are found through
-  // the per-slot emitters and flags on each bank entry (see SoundBankEntry).
+  // 3D audio: native MonoGame listener + portable Mibo listener/config so
+  // SpatialMode.Native uses Apply3D while SpatialMode.Manual evaluates
+  // Spatial3D.compute identically to the raylib backend.
   let listener = AudioListener()
+  let mutable coreListener = AudioListener3D.identity
+  let mutable spatialConfig = SpatialConfig3D.defaults
+
+  let toXnaVector3(v: System.Numerics.Vector3) : Vector3 =
+    Vector3(v.X, v.Y, v.Z)
+
+  let toNumericsVector3(v: Vector3) : System.Numerics.Vector3 =
+    System.Numerics.Vector3(v.X, v.Y, v.Z)
+
+  let applyNativeSpatialConfig() =
+    SoundEffect.DistanceScale <- spatialConfig.DistanceScale
+    SoundEffect.DopplerScale <- spatialConfig.DopplerScale
 
   let clamp01 v =
     if v < 0.0f then 0.0f
@@ -238,9 +259,9 @@ type AudioService(content: ContentManager) =
     | true, entry when not disposed ->
       let slot = this.nextSlot entry
 
-      // A 2D play re-arms the slot: retire its 3D flag so the Tick sweep
+      // A 2D play re-arms the slot: retire its 3D mode so the Tick sweep
       // cannot apply the slot's old emitter over this playback's pan.
-      entry.SlotIs3D[slot] <- false
+      entry.SlotMode[slot] <- SlotSpatialMode.Flat
 
       let instance = entry.Instances[slot]
       let v = Voice.clamp voice
@@ -293,34 +314,70 @@ type AudioService(content: ContentManager) =
       emitterVelocity: Vector3 option,
       voice: Voice option
     ) =
+    let emitter =
+      AudioEmitter3D.moving
+        (toNumericsVector3 emitterPosition)
+        (toNumericsVector3(defaultArg emitterVelocity Vector3.Zero))
+
+    this.play3DCoreKey(
+      key,
+      emitter,
+      defaultArg voice Voice.center,
+      ValueSome SpatialMode.Native
+    )
+
+  member private this.play3DCoreKey
+    (
+      key: string,
+      emitter: AudioEmitter3D,
+      baseVoice: Voice,
+      modeOverride: SpatialMode voption
+    ) =
     match sounds.TryGetValue(key) with
     | true, entry when not disposed ->
       let slot = this.nextSlot entry
       entry.Has3D <- true
 
-      let v = Voice.clamp(defaultArg voice Voice.center)
+      let v = Voice.clamp baseVoice
 
-      // The slot's pooled emitter: written in place, never allocated. The
-      // flag stays on through the playback so the Tick sweep re-attenuates
-      // against the moving listener.
-      let emitter = entry.Emitters[slot]
-      emitter.Position <- emitterPosition
-      emitter.Velocity <- defaultArg emitterVelocity Vector3.Zero
-      entry.SlotIs3D[slot] <- true
+      let effectiveMode =
+        match modeOverride with
+        | ValueSome m -> m
+        | ValueNone -> spatialConfig.Mode
 
       let instance = entry.Instances[slot]
 
-      // Apply3D reads the instance volume, so set the knobs before it, and
-      // apply before Play (the platform contract). Geometry decides pan.
-      instance.Volume <- v.Volume
-      instance.Pitch <- toMonoGamePitch v.Pitch
+      match effectiveMode with
+      | SpatialMode.Native ->
+        let nativeEmitter = entry.Emitters[slot]
+        nativeEmitter.Position <- toXnaVector3 emitter.Position
+        nativeEmitter.Velocity <- toXnaVector3 emitter.Velocity
+        entry.SlotMode[slot] <- SlotSpatialMode.Native3D
 
-      // Stop first, like the 2D path: a live slot must reset before Play(),
-      // which early-returns on Playing (and resumes Paused).
-      instance.Stop()
+        // Apply3D reads the instance volume, so set the knobs before it, and
+        // apply before Play (the platform contract). Geometry decides pan.
+        instance.Volume <- v.Volume
+        instance.Pitch <- toMonoGamePitch v.Pitch
 
-      instance.Apply3D(listener, emitter)
-      instance.Play()
+        // Stop first, like the 2D path: a live slot must reset before Play(),
+        // which early-returns on Playing (and resumes Paused).
+        instance.Stop()
+
+        instance.Apply3D(listener, nativeEmitter)
+        instance.Play()
+
+      | SpatialMode.Manual ->
+        entry.ManualEmitters[slot] <- emitter
+        entry.BaseVoices[slot] <- v
+        entry.SlotMode[slot] <- SlotSpatialMode.Manual3D
+
+        let computed = Spatial3D.compute coreListener emitter v spatialConfig
+
+        instance.Stop()
+        instance.Volume <- computed.Volume
+        instance.Pan <- computed.Pan
+        instance.Pitch <- toMonoGamePitch computed.Pitch
+        instance.Play()
     | _ -> ()
 
   /// <summary>Registers a sound effect from a pipeline asset or a loose WAV file. Loading a key twice keeps the first registration.</summary>
@@ -337,7 +394,9 @@ type AudioService(content: ContentManager) =
         // until the keys actually play.
         Instances = Array.create 8 (null: SoundEffectInstance)
         Emitters = Array.init 8 (fun _ -> AudioEmitter())
-        SlotIs3D = Array.zeroCreate 8
+        ManualEmitters = Array.zeroCreate 8
+        BaseVoices = Array.create 8 Voice.center
+        SlotMode = Array.zeroCreate 8
         Cursor = 0
         Has3D = false
       }
@@ -382,16 +441,32 @@ type AudioService(content: ContentManager) =
 
       // Re-attenuate live 3D plays against the current listener. The entry
       // flag keeps the sweep at one bool read for keys that never play in
-      // 3D; within a 3D key, a slot is in the sweep only while its flag is
-      // on and its instance still plays (re-arming flips the flag first).
+      // 3D; within a 3D key, each slot tracks whether it is Flat, Native3D,
+      // or Manual3D.
       for KeyValue(_, entry) in sounds do
         if entry.Has3D then
           for slot in 0 .. entry.Instances.Length - 1 do
-            if entry.SlotIs3D[slot] then
+            match entry.SlotMode[slot] with
+            | SlotSpatialMode.Flat -> ()
+            | SlotSpatialMode.Native3D ->
               let instance = entry.Instances[slot]
 
               if instance.State = SoundState.Playing then
                 instance.Apply3D(listener, entry.Emitters[slot])
+            | SlotSpatialMode.Manual3D ->
+              let instance = entry.Instances[slot]
+
+              if instance.State = SoundState.Playing then
+                let computed =
+                  Spatial3D.compute
+                    coreListener
+                    entry.ManualEmitters[slot]
+                    entry.BaseVoices[slot]
+                    spatialConfig
+
+                instance.Volume <- computed.Volume
+                instance.Pan <- computed.Pan
+                instance.Pitch <- toMonoGamePitch computed.Pitch
 
   /// <summary>Disposes the instance ring and the loose-file sounds and songs. Pipeline assets stay owned by the ContentManager.</summary>
   member _.Dispose() : unit =
@@ -432,9 +507,43 @@ type AudioService(content: ContentManager) =
     member _.StopAllSounds() : unit =
       if not disposed then
         for KeyValue(_, entry) in sounds do
-          for instance in entry.Instances do
+          for slot in 0 .. entry.Instances.Length - 1 do
+            entry.SlotMode[slot] <- SlotSpatialMode.Flat
+            let instance = entry.Instances[slot]
+
             if not(isNull instance) && instance.State <> SoundState.Stopped then
               instance.Stop()
+
+    member _.SetListener3D(l: AudioListener3D) : unit =
+      coreListener <- l
+      listener.Position <- toXnaVector3 l.Position
+      listener.Forward <- toXnaVector3 l.Forward
+      listener.Up <- toXnaVector3 l.Up
+      listener.Velocity <- toXnaVector3 l.Velocity
+
+    member _.SetSpatialConfig(config: SpatialConfig3D) : unit =
+      spatialConfig <- config
+      applyNativeSpatialConfig()
+
+    member _.SpatialConfig() : SpatialConfig3D = spatialConfig
+
+    member this.Play3D(key: string, emitter: AudioEmitter3D) : unit =
+      this.play3DCoreKey(key, emitter, Voice.center, ValueNone)
+
+    member this.Play3D
+      (key: string, emitter: AudioEmitter3D, voice: Voice)
+      : unit =
+      this.play3DCoreKey(key, emitter, voice, ValueNone)
+
+    member this.Play3D
+      (key: string, emitter: AudioEmitter3D, mode: SpatialMode)
+      : unit =
+      this.play3DCoreKey(key, emitter, Voice.center, ValueSome mode)
+
+    member this.Play3D
+      (key: string, emitter: AudioEmitter3D, voice: Voice, mode: SpatialMode)
+      : unit =
+      this.play3DCoreKey(key, emitter, voice, ValueSome mode)
 
     member this.PlayMusic(key: string) : unit = this.playMusicKey(key, true)
 
@@ -529,6 +638,13 @@ type AudioService(content: ContentManager) =
       listener.Up <- up
       listener.Velocity <- velocity
 
+      coreListener <- {
+        Position = toNumericsVector3 position
+        Forward = toNumericsVector3 forward
+        Up = toNumericsVector3 up
+        Velocity = toNumericsVector3 velocity
+      }
+
     member this.Play3D
       (
         key: string,
@@ -540,8 +656,12 @@ type AudioService(content: ContentManager) =
 
     member _.DistanceScale
       with get (): float32 = SoundEffect.DistanceScale
-      and set v = SoundEffect.DistanceScale <- v
+      and set v =
+        SoundEffect.DistanceScale <- v
+        spatialConfig <- { spatialConfig with DistanceScale = v }
 
     member _.DopplerScale
       with get (): float32 = SoundEffect.DopplerScale
-      and set v = SoundEffect.DopplerScale <- v
+      and set v =
+        SoundEffect.DopplerScale <- v
+        spatialConfig <- { spatialConfig with DopplerScale = v }

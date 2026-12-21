@@ -27,7 +27,11 @@ open Mibo.Audio
 type private SoundBankEntry = {
   Source: Sound
   Aliases: Sound[]
+  Emitters: AudioEmitter3D[]
+  BaseVoices: Voice[]
+  SlotIs3D: bool[]
   mutable Cursor: int
+  mutable Has3D: bool
 }
 
 /// <summary>The state of the single music channel, tracked because raylib cannot distinguish a paused stream from a stopped one.</summary>
@@ -96,6 +100,11 @@ type AudioService(baseAssetPath: string voption) as this =
   let mutable fadeDuration = 0.0f
   let mutable fadeStopOnComplete = false
 
+  // Software 3D spatialization state (raylib has no native listener model, so
+  // both SpatialMode.Native and SpatialMode.Manual evaluate Spatial3D.compute).
+  let mutable listener = AudioListener3D.identity
+  let mutable spatialConfig = SpatialConfig3D.defaults
+
   let clamp01 v =
     if v < 0.0f then 0.0f
     elif v > 1.0f then 1.0f
@@ -106,8 +115,35 @@ type AudioService(baseAssetPath: string voption) as this =
     | true, entry when not disposed ->
       entry.Cursor <- (entry.Cursor + 1) % entry.Aliases.Length
 
-      let alias = entry.Aliases[entry.Cursor]
+      let slot = entry.Cursor
+      entry.SlotIs3D[slot] <- false
+
+      let alias = entry.Aliases[slot]
       let v = Voice.clamp voice
+
+      Raylib.SetSoundVolume(alias, v.Volume)
+      Raylib.SetSoundPan(alias, v.Pan)
+      Raylib.SetSoundPitch(alias, v.Pitch)
+      Raylib.PlaySound(alias)
+    | _ -> ()
+
+  member private _.play3DKey
+    (key: string, emitter: AudioEmitter3D, baseVoice: Voice)
+    =
+    match sounds.TryGetValue(key) with
+    | true, entry when not disposed ->
+      entry.Cursor <- (entry.Cursor + 1) % entry.Aliases.Length
+
+      let slot = entry.Cursor
+      let baseV = Voice.clamp baseVoice
+
+      entry.Emitters[slot] <- emitter
+      entry.BaseVoices[slot] <- baseV
+      entry.SlotIs3D[slot] <- true
+      entry.Has3D <- true
+
+      let alias = entry.Aliases[slot]
+      let v = Spatial3D.compute listener emitter baseV spatialConfig
 
       Raylib.SetSoundVolume(alias, v.Volume)
       Raylib.SetSoundPan(alias, v.Pan)
@@ -169,7 +205,11 @@ type AudioService(baseAssetPath: string voption) as this =
           {
             Source = sound
             Aliases = aliases
+            Emitters = Array.zeroCreate 8
+            BaseVoices = Array.create 8 Voice.center
+            SlotIs3D = Array.zeroCreate 8
             Cursor = 0
+            Has3D = false
           }
         )
 
@@ -217,6 +257,25 @@ type AudioService(baseAssetPath: string voption) as this =
             appliedVolume <- musicVolume
             musicState <- MusicChannelState.Stopped
 
+      // Re-attenuate live 3D plays against the current listener and config.
+      for KeyValue(_, entry) in sounds do
+        if entry.Has3D then
+          for slot in 0 .. entry.Aliases.Length - 1 do
+            if entry.SlotIs3D[slot] then
+              let alias = entry.Aliases[slot]
+
+              if Raylib.IsSoundPlaying(alias).AsBool() then
+                let v =
+                  Spatial3D.compute
+                    listener
+                    entry.Emitters[slot]
+                    entry.BaseVoices[slot]
+                    spatialConfig
+
+                Raylib.SetSoundVolume(alias, v.Volume)
+                Raylib.SetSoundPan(alias, v.Pan)
+                Raylib.SetSoundPitch(alias, v.Pitch)
+
   /// <summary>Unloads every registered sound, alias, and music stream.</summary>
   member _.Dispose() : unit =
     if not disposed then
@@ -248,8 +307,34 @@ type AudioService(baseAssetPath: string voption) as this =
     member _.StopAllSounds() : unit =
       if not disposed then
         for KeyValue(_, entry) in sounds do
-          for alias in entry.Aliases do
-            Raylib.StopSound(alias)
+          for slot in 0 .. entry.Aliases.Length - 1 do
+            entry.SlotIs3D[slot] <- false
+            Raylib.StopSound(entry.Aliases[slot])
+
+    member _.SetListener3D(l: AudioListener3D) : unit = listener <- l
+
+    member _.SetSpatialConfig(config: SpatialConfig3D) : unit =
+      spatialConfig <- config
+
+    member _.SpatialConfig() : SpatialConfig3D = spatialConfig
+
+    member this.Play3D(key: string, emitter: AudioEmitter3D) : unit =
+      this.play3DKey(key, emitter, Voice.center)
+
+    member this.Play3D
+      (key: string, emitter: AudioEmitter3D, voice: Voice)
+      : unit =
+      this.play3DKey(key, emitter, voice)
+
+    member this.Play3D
+      (key: string, emitter: AudioEmitter3D, _mode: SpatialMode)
+      : unit =
+      this.play3DKey(key, emitter, Voice.center)
+
+    member this.Play3D
+      (key: string, emitter: AudioEmitter3D, voice: Voice, _mode: SpatialMode)
+      : unit =
+      this.play3DKey(key, emitter, voice)
 
     member this.PlayMusic(key: string) : unit = this.playMusicKey(key, true)
 

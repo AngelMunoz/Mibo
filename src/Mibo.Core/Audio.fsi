@@ -1,6 +1,7 @@
 namespace Mibo.Audio
 
 open System
+open System.Numerics
 
 /// <summary>
 /// Per-play knobs for a sound effect: volume, pan, and pitch.
@@ -45,6 +46,112 @@ module Voice =
   val inline clamp: voice: Voice -> Voice
 
 /// <summary>
+/// Selects how 3D positional audio is spatialized.
+/// </summary>
+[<Struct>]
+type SpatialMode =
+  /// <summary>Use the backend's native 3D spatializer when available (e.g. MonoGame XAudio2/OpenAL); fall back to <c>Manual</c> when the backend has none (e.g. raylib).</summary>
+  | Native
+  /// <summary>Use Mibo's shared software 3D calculations (<see cref="M:Mibo.Audio.Spatial3D.compute"/>) on every backend for identical distance attenuation, panning, and Doppler behavior.</summary>
+  | Manual
+
+/// <summary>
+/// Attenuation curve used by Mibo's shared software 3D spatialization.
+/// </summary>
+[<Struct>]
+type SpatialAttenuation =
+  /// <summary>Linear falloff from 1.0 at <c>MinDistance</c> to 0.0 at <c>MaxDistance</c>.</summary>
+  | Linear
+  /// <summary>Inverse-distance falloff: <c>MinDistance / (MinDistance + Rolloff * (distance - MinDistance))</c>.</summary>
+  | InverseDistance
+  /// <summary>Exponential falloff: <c>(distance / MinDistance) ** (-Rolloff)</c>.</summary>
+  | Exponential
+
+/// <summary>
+/// 3D listener pose and velocity (typically the active camera). Uses right-handed
+/// <see cref="T:System.Numerics.Vector3"/> coordinates.
+/// </summary>
+[<Struct>]
+type AudioListener3D = {
+  /// <summary>Listener position in world units.</summary>
+  Position: Vector3
+  /// <summary>Listener facing direction (unit length).</summary>
+  Forward: Vector3
+  /// <summary>Listener up direction (unit length).</summary>
+  Up: Vector3
+  /// <summary>Listener velocity in world units per second (drives Doppler shift).</summary>
+  Velocity: Vector3
+}
+
+/// <summary>Constructors for <see cref="T:Mibo.Audio.AudioListener3D"/> values.</summary>
+module AudioListener3D =
+  /// <summary>Default listener at the origin facing -Z with +Y up and zero velocity (right-handed).</summary>
+  val identity: AudioListener3D
+
+  /// <summary>Creates a listener with the given pose and zero velocity.</summary>
+  val inline create:
+    position: Vector3 -> forward: Vector3 -> up: Vector3 -> AudioListener3D
+
+  /// <summary>Returns a copy of <paramref name="listener"/> with the given velocity.</summary>
+  val inline withVelocity:
+    velocity: Vector3 -> listener: AudioListener3D -> AudioListener3D
+
+/// <summary>
+/// 3D sound emitter position and velocity. Uses <see cref="T:System.Numerics.Vector3"/>.
+/// </summary>
+[<Struct>]
+type AudioEmitter3D = {
+  /// <summary>Emitter position in world units.</summary>
+  Position: Vector3
+  /// <summary>Emitter velocity in world units per second (drives Doppler shift).</summary>
+  Velocity: Vector3
+}
+
+/// <summary>Constructors for <see cref="T:Mibo.Audio.AudioEmitter3D"/> values.</summary>
+module AudioEmitter3D =
+  /// <summary>A stationary emitter at <paramref name="position"/>.</summary>
+  val inline at: position: Vector3 -> AudioEmitter3D
+  /// <summary>A moving emitter at <paramref name="position"/> with <paramref name="velocity"/>.</summary>
+  val inline moving: position: Vector3 -> velocity: Vector3 -> AudioEmitter3D
+
+/// <summary>
+/// Backend-neutral configuration for 3D positional audio.
+/// </summary>
+/// <remarks>
+/// <para>
+/// When a backend runs in <see cref="F:Mibo.Audio.SpatialMode.Native"/> mode,
+/// native engines consume what they support (on MonoGame: <c>DistanceScale</c>
+/// and <c>DopplerScale</c>). Passing <see cref="F:Mibo.Audio.SpatialMode.Manual"/>
+/// globally or per play runs Mibo's full <see cref="M:Mibo.Audio.Spatial3D.compute"/>
+/// model identically on every backend.
+/// </para>
+/// </remarks>
+[<Struct>]
+type SpatialConfig3D = {
+  /// <summary>Default spatialization mode when <c>Play3D</c> does not specify one.</summary>
+  Mode: SpatialMode
+  /// <summary>Attenuation curve used by manual 3D spatialization.</summary>
+  Attenuation: SpatialAttenuation
+  /// <summary>Scaled distance within which a sound plays at full volume.</summary>
+  MinDistance: float32
+  /// <summary>Scaled distance at which a sound falls silent. For <c>InverseDistance</c> and <c>Exponential</c>, values less than or equal to <c>MinDistance</c> mean no hard cutoff.</summary>
+  MaxDistance: float32
+  /// <summary>Falloff slope for manual attenuation (1.0 = physical inverse-distance).</summary>
+  Rolloff: float32
+  /// <summary>Scales world units into attenuation units (higher = sounds carry farther). Also maps to native <c>DistanceScale</c> when supported.</summary>
+  DistanceScale: float32
+  /// <summary>Strength of the Doppler pitch shift (0.0 = off, 1.0 = physical default).</summary>
+  DopplerScale: float32
+  /// <summary>Speed of sound in world units per second (drives manual Doppler shift; default 343.0).</summary>
+  SpeedOfSound: float32
+}
+
+/// <summary>Defaults for <see cref="T:Mibo.Audio.SpatialConfig3D"/>.</summary>
+module SpatialConfig3D =
+  /// <summary>Default config: <c>Native</c> mode, <c>InverseDistance</c>, <c>MinDistance = 1</c>, <c>MaxDistance = 0</c> (no hard cutoff), <c>Rolloff = 1</c>, <c>DistanceScale = 1</c>, <c>DopplerScale = 1</c>, <c>SpeedOfSound = 343</c>.</summary>
+  val defaults: SpatialConfig3D
+
+/// <summary>
 /// The backend-neutral audio service. Every windowed host registers one under
 /// this interface before user <c>init</c> runs; resolve it with
 /// <c>GameContext.getService&lt;IAudio&gt; ctx</c> (the MVU Cmd helpers and the
@@ -85,6 +192,32 @@ type IAudio =
 
   /// <summary>Stops every playing sound effect. Music keeps playing.</summary>
   abstract StopAllSounds: unit -> unit
+
+  // ── 3D spatial audio ─────────────────────────────────────────────────────
+
+  /// <summary>Sets the 3D listener pose and velocity (typically the active camera). Live 3D plays re-attenuate against it on the next tick.</summary>
+  abstract SetListener3D: listener: AudioListener3D -> unit
+
+  /// <summary>Sets the active 3D spatialization configuration (default mode, attenuation model, distances, Doppler).</summary>
+  abstract SetSpatialConfig: config: SpatialConfig3D -> unit
+
+  /// <summary>Returns the active 3D spatialization configuration.</summary>
+  abstract SpatialConfig: unit -> SpatialConfig3D
+
+  /// <summary>Plays a registered sound at <paramref name="emitter"/> with the default voice and active spatial mode.</summary>
+  abstract Play3D: key: string * emitter: AudioEmitter3D -> unit
+
+  /// <summary>Plays a registered sound at <paramref name="emitter"/> with base voice knobs (Volume and Pitch; Pan comes from geometry) and the active spatial mode.</summary>
+  abstract Play3D: key: string * emitter: AudioEmitter3D * voice: Voice -> unit
+
+  /// <summary>Plays a registered sound at <paramref name="emitter"/> with an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override (<c>Manual</c> forces Mibo's software calculations).</summary>
+  abstract Play3D:
+    key: string * emitter: AudioEmitter3D * mode: SpatialMode -> unit
+
+  /// <summary>Plays a registered sound at <paramref name="emitter"/> with base voice knobs and an explicit <see cref="T:Mibo.Audio.SpatialMode"/> override.</summary>
+  abstract Play3D:
+    key: string * emitter: AudioEmitter3D * voice: Voice * mode: SpatialMode ->
+      unit
 
   // ── music (single channel) ───────────────────────────────────────────────
 
@@ -169,6 +302,25 @@ module Attenuation2D =
       float32 * float32 ->
         maxDistance: float32 ->
           Voice
+
+/// <summary>
+/// 3D positional spatialization: turns a listener pose, emitter position/velocity,
+/// base <see cref="T:Mibo.Audio.Voice"/>, and <see cref="T:Mibo.Audio.SpatialConfig3D"/>
+/// into a clamped <see cref="T:Mibo.Audio.Voice"/> (Volume, Pan, and Doppler Pitch).
+/// </summary>
+/// <remarks>
+/// Uses right-handed coordinates: listener right is <c>normalize(cross(forward, up))</c>.
+/// Used automatically by backends without native 3D audio (raylib), and by any
+/// backend when <see cref="F:Mibo.Audio.SpatialMode.Manual"/> is selected.
+/// </remarks>
+module Spatial3D =
+  /// <summary>Computes the spatialized <see cref="T:Mibo.Audio.Voice"/> for a 3D emitter heard by a 3D listener.</summary>
+  val compute:
+    listener: AudioListener3D ->
+    emitter: AudioEmitter3D ->
+    baseVoice: Voice ->
+    config: SpatialConfig3D ->
+      Voice
 
 /// <summary>
 /// Linear fade interpolation shared by both backend services — the single

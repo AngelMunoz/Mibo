@@ -7,7 +7,7 @@ index: 6
 
 # Audio (sound effects + music)
 
-Mibo ships a backend-agnostic audio module: a game built on either backend plays sound effects, loops music, fades, pans, and (on MonoGame) uses 3D positioning — without touching `Raylib_cs` or `Microsoft.Xna.Framework.Audio` types in game code.
+Mibo ships a backend-agnostic audio module: a game built on either backend plays sound effects, loops music, fades, pans, and positions sounds in 2D or 3D — without touching `Raylib_cs` or `Microsoft.Xna.Framework.Audio` types in game code.
 
 The portable contract is the `IAudio` interface (`Mibo.Audio`, in `Mibo.Core`). Both backends register a service that implements it, so the same game code runs on raylib and MonoGame:
 
@@ -187,25 +187,51 @@ let sfx volume key = Audio.playWith ctx key (Voice.ofVolume volume)
         sfx v "ui-click" ]           // sfx at the new bus volume
 ```
 
-## MonoGame 3D audio
+## 3D positional audio (portable)
 
-MonoGame extends the portable contract with a listener model (raylib has no listener, so 3D stays backend-only). Resolve the extended interface — the same service, more members:
+3D audio is part of `IAudio` using `System.Numerics.Vector3` — no MonoGame types required:
 
 ```fsharp
-let audio = GameContext.getService<MonoGameAudio> ctx
+open System.Numerics
+open Mibo.Audio
+
+let audio = GameContext.getService<IAudio> ctx
 
 // once per frame (or when the camera moves): the camera is the listener
-audio.SetListener(cameraPos, cameraForward, cameraUp, Vector3.Zero)
+audio.SetListener3D(AudioListener3D.create camPos camForward Vector3.UnitY)
 
-audio.Play3D("enemy-step", enemyPos)                    // position only
-audio.Play3D("car", carPos, carVelocity)                // + Doppler velocity
-audio.Play3D("shot", shotPos, ?voice = Voice.ofVolume 0.8f)
+// optional: configure attenuation curve, distances, Doppler, and default mode
+audio.SetSpatialConfig {
+  SpatialConfig3D.defaults with
+      Mode = SpatialMode.Native // default: native where available, Mibo math otherwise
+      Attenuation = SpatialAttenuation.InverseDistance
+      MinDistance = 2.0f
+      MaxDistance = 40.0f
+      DistanceScale = 1.0f
+      DopplerScale = 1.0f
+}
 
-audio.DistanceScale <- 40.0f    // world-units-to-meters scaling
-audio.DopplerScale <- 1.0f      // 0 turns Doppler off
+// fire-and-forget emitters
+audio.Play3D("enemy-step", AudioEmitter3D.at enemyPos)
+audio.Play3D("car", AudioEmitter3D.moving carPos carVelocity)
+audio.Play3D("shot", AudioEmitter3D.at shotPos, Voice.ofVolume 0.8f)
+
+// force Mibo's shared software 3D math even on backends with native 3D audio
+audio.Play3D("ui-ping", AudioEmitter3D.at targetPos, SpatialMode.Manual)
 ```
 
-Distance attenuation, panning, and Doppler shift come from the listener/emitter geometry — pan from the voice is ignored on 3D plays. Moving the listener re-attenuates live plays automatically on the next frame; a play's own position is fixed for its lifetime.
+### `SpatialMode` (Native vs Manual)
+
+- **`SpatialMode.Native`** (default): uses the backend's native 3D spatializer when available (MonoGame `Apply3D`, consuming `DistanceScale` and `DopplerScale`). On raylib (which has no native listener model), it automatically evaluates `Spatial3D.compute`.
+- **`SpatialMode.Manual`**: bypasses native 3D audio on **every** backend and runs Mibo's shared `Spatial3D.compute` (volume attenuation curve, right-handed stereo pan from `cross(forward, up)`, and Doppler pitch shift) identically across raylib and MonoGame.
+
+You can set `Mode = SpatialMode.Manual` once on `SpatialConfig3D` or pass `SpatialMode.Manual` per `Play3D` call. Both `SpatialMode` and `SpatialAttenuation` are `[<Struct>]` discriminated unions, and `Play3D` uses overloads so common calls allocate nothing.
+
+> _**NOTE**_: Right-handed coordinates are assumed (`+Y` up, `-Z` forward ⇒ `+X` right). In `Native` mode on MonoGame, 3D sounds should be **mono** assets and `Attenuation`/`MinDistance`/`MaxDistance`/`Rolloff`/`SpeedOfSound` are governed by the native backend; switch to `SpatialMode.Manual` for identical cross-backend behavior.
+
+### Legacy `MonoGameAudio`
+
+The MonoGame-only `MonoGameAudio` interface remains registered for backward compatibility (`SetListener`, `Play3D`, `DistanceScale`, `DopplerScale` using `Microsoft.Xna.Framework.Vector3`) and stays synced with `IAudio`'s listener and `DistanceScale`/`DopplerScale` settings.
 
 ## Format notes
 
