@@ -381,4 +381,110 @@ let tests =
       <| fun _ ->
         Expect.equal (Fade.volume 0.2f 0.7f 0.0f 0.0f) 0.7f "instant fade"
     ]
+
+    testList "LoopChannel" [
+      testCase "create starts stopped at full volume"
+      <| fun _ ->
+        let state = LoopChannel.create()
+
+        Expect.equal state.Playback LoopPlaybackState.Stopped "stopped"
+        Expect.equal state.TargetVolume 1.0f "slider volume"
+        Expect.equal state.AppliedVolume 1.0f "applied volume"
+        Expect.isFalse state.FadeActive "no fade"
+
+      testCase "setVolume clamps and clears active fade"
+      <| fun _ ->
+        let mutable state = LoopChannel.create()
+        LoopChannel.beginPlay &state
+        LoopChannel.startFade(0.0f, 2.0f, &state) |> ignore
+
+        let high = LoopChannel.setVolume(1.5f, &state)
+        Expect.equal high 1.0f "clamped high"
+        Expect.isFalse state.FadeActive "fade cleared"
+
+        let low = LoopChannel.setVolume(-0.2f, &state)
+        Expect.equal low 0.0f "clamped low"
+        Expect.equal state.TargetVolume 0.0f "slider updated"
+        Expect.equal state.AppliedVolume 0.0f "applied updated"
+
+      testCase "pause and resume only transition matching states"
+      <| fun _ ->
+        let mutable state = LoopChannel.create()
+
+        Expect.isFalse (LoopChannel.pause &state) "cannot pause stopped"
+        Expect.isFalse (LoopChannel.resume &state) "cannot resume stopped"
+
+        LoopChannel.beginPlay &state
+        Expect.isFalse (LoopChannel.resume &state) "cannot resume playing"
+        Expect.isTrue (LoopChannel.pause &state) "pauses playing"
+        Expect.equal state.Playback LoopPlaybackState.Paused "paused"
+        Expect.isFalse (LoopChannel.pause &state) "cannot pause twice"
+        Expect.isTrue (LoopChannel.resume &state) "resumes paused"
+        Expect.equal state.Playback LoopPlaybackState.Playing "playing"
+
+      testCase "beginPlay cancels fade and starts at slider volume"
+      <| fun _ ->
+        let mutable state = LoopChannel.create()
+        LoopChannel.setVolume(0.4f, &state) |> ignore
+        LoopChannel.beginPlay &state
+        LoopChannel.startFade(0.0f, 1.0f, &state) |> ignore
+        LoopChannel.tick(0.5f, &state) |> ignore
+
+        LoopChannel.beginPlay &state
+        Expect.isFalse state.FadeActive "fade cancelled"
+        Expect.equal state.Playback LoopPlaybackState.Playing "playing"
+        Expect.equal state.AppliedVolume 0.4f "restores slider volume"
+
+      testCase "fade to zero stops on completion and restores slider volume"
+      <| fun _ ->
+        let mutable state = LoopChannel.create()
+        LoopChannel.setVolume(0.8f, &state) |> ignore
+        LoopChannel.beginPlay &state
+
+        let startAction = LoopChannel.startFade(0.0f, 1.0f, &state)
+        Expect.equal startAction LoopFadeAction.NoChange "starts gradual fade"
+
+        let midAction = LoopChannel.tick(0.5f, &state)
+
+        match midAction with
+        | LoopFadeAction.ApplyVolume v ->
+          Expect.floatClose Accuracy.medium (float v) 0.4 "midpoint"
+        | other -> failtest $"Expected ApplyVolume at midpoint, got %A{other}"
+
+        let endAction = LoopChannel.tick(0.5f, &state)
+        Expect.equal endAction LoopFadeAction.StopNow "stops at end"
+        Expect.equal state.Playback LoopPlaybackState.Stopped "stopped"
+        Expect.equal state.TargetVolume 0.8f "slider preserved"
+        Expect.equal state.AppliedVolume 0.8f "applied reset to slider"
+        Expect.isFalse state.FadeActive "fade finished"
+
+      testCase "fade to positive volume holds target without changing slider"
+      <| fun _ ->
+        let mutable state = LoopChannel.create()
+        LoopChannel.setVolume(0.6f, &state) |> ignore
+        LoopChannel.beginPlay &state
+
+        LoopChannel.startFade(0.2f, 1.0f, &state) |> ignore
+        let endAction = LoopChannel.tick(1.5f, &state)
+
+        Expect.equal endAction (LoopFadeAction.ApplyVolume 0.2f) "holds target"
+        Expect.equal state.Playback LoopPlaybackState.Playing "still playing"
+        Expect.equal state.TargetVolume 0.6f "slider unchanged"
+        Expect.equal state.AppliedVolume 0.2f "applied at target"
+
+      testCase "zero-duration fade jumps immediately"
+      <| fun _ ->
+        let mutable state = LoopChannel.create()
+        LoopChannel.setVolume(0.5f, &state) |> ignore
+        LoopChannel.beginPlay &state
+
+        let toPos = LoopChannel.startFade(0.9f, 0.0f, &state)
+        Expect.equal toPos (LoopFadeAction.ApplyVolume 0.9f) "instant set"
+        Expect.equal state.TargetVolume 0.9f "slider updated"
+
+        let toZero = LoopChannel.startFade(0.0f, 0.0f, &state)
+        Expect.equal toZero LoopFadeAction.StopNow "instant stop"
+        Expect.equal state.Playback LoopPlaybackState.Stopped "stopped"
+        Expect.equal state.TargetVolume 0.9f "slider preserved on stop"
+    ]
   ]

@@ -28,7 +28,7 @@ audio.FadeMusic(0.0f, 1.5f)      // fade out over 1.5 s, then stop
 - **Keys are game vocabulary** ("jump", "overworld"). You register what each key loads in your program's bank; after that, every helper and the service itself speak only keys. Playing an unregistered key is a silent no-op, which keeps headless runs and tests safe.
 - **Sound effects overlap.** Each key owns a pool of 8 playback slots played round-robin, so a machine-gun key can layer itself up to 8 times before the oldest playback is stolen. On MonoGame the slots are created on the key's first plays, not at bank load — a large bank costs no platform voices until its keys actually play.
 - **Platform ceilings (MonoGame).** DesktopGL mixes through a pool of 256 OpenAL sources; WindowsDX allows 512 XAudio2 source voices per device. Both are per-device playback ceilings, far above what a game plays at once, but they cap the 8-per-key rings, not just your audible layers.
-- **Music is a single channel.** Starting a track replaces the one playing (`MediaPlayer` is a singleton on MonoGame, so the portable contract promises one track at a time).
+- **Music is a single channel; named loops layer freely.** Starting a `Music` track replaces the one playing (`MediaPlayer` is a singleton on MonoGame). For simultaneous ambient beds, stems, or layered music, register entries as `Loop` and play them on named channels — each channel has its own volume, pause/resume, and fade state.
 - **No mix groups, by design.** A "group volume" is your model state: multiply it into the voice at the play site (see [the slider pattern](#the-slider-pattern-sfx-groups-are-model-state)).
 
 ## Registering a bank
@@ -83,8 +83,9 @@ let mgProgram =
 |---|---|---|
 | Sound source | file path (relative to `withAssetsBasePath` when set) | `Pipeline name` (MGCB asset, no extension) or `File path` (loose **WAV**) |
 | Music source | file path (same base-path rule) | `Pipeline name` or `File path` (loaded through `Song.FromUri`, platform decoders) |
-| Formats | WAV, OGG, MP3, FLAC, QOA | Pipeline: every format the pipeline imports. Loose: WAV for sound effects; music depends on the platform decoder |
-| Missing file | logged warning, the key is skipped and plays nothing — never throws | `Pipeline`: throws at bank load (startup). `File` sound: throws at bank load. `File` music: not read until played — a missing file fails at `MediaPlayer.Play` |
+| Loop source | file path (same base-path rule; streams as `Music`) | `Pipeline name` or `File path` (loaded as `SoundEffect`; loose **WAV** only) |
+| Formats | WAV, OGG, MP3, FLAC, QOA | Pipeline: every format the pipeline imports. Loose: WAV for sound effects and loops; music depends on the platform decoder |
+| Missing file | logged warning, the key is skipped and plays nothing — never throws | `Pipeline`: throws at bank load (startup). `File` sound/loop: throws at bank load. `File` music: not read until played — a missing file fails at `MediaPlayer.Play` |
 
 > _**NOTE**_: On MonoGame, the pipeline is the guaranteed path. Loose files must ship with the game (copy them to the output directory yourself), and loose sound effects are WAV-only. The raylib silence-on-missing rule means a typo'd path is easy to miss — test your bank with sound audible at least once.
 
@@ -134,9 +135,45 @@ Behavior notes (both backends behave the same way):
 
 - `seekMusic` clamps to the track: positions before the start clamp to 0, positions past the end clamp to the track length. A seek never starts a stopped track — call `playMusic` to start one. A paused track stays paused at the new position.
 - `pauseMusic`/`resumeMusic` do nothing when no track has started.
-- `setMasterVolume` is the one knob above everything: it scales the whole mix — every sound effect **and** the music channel — and applies immediately, including to sounds that are already playing.
+- `setMasterVolume` is the one knob above everything: it scales the whole mix — every sound effect, the music channel, **and** every named looping channel — and applies immediately, including to sounds that are already playing.
 
 A fade to (or below) zero stops the music when it completes. A fade to a positive volume leaves it playing. A newly started track cancels any running fade and starts at the slider volume — a fade-out ends the track that was playing; it is not a sticky volume.
+
+## Named looping channels
+
+When a game needs more than one looping layer (for example an ambient drone running underneath stage and boss tracks), register the layer assets as `Loop` and play them on game-chosen channel names:
+
+```fsharp
+// raylib: streams from disk via Music
+RaylibProgram.withBank [
+    Loop ("ambience", "assets/ambient.ogg")
+    Music ("stage", "assets/stage.ogg")
+  ]
+
+// MonoGame: loads as SoundEffect, played on a looped SoundEffectInstance
+MonoGameProgram.withBank [
+    Loop ("ambience", Pipeline "audio/ambient")
+    Music ("stage", Pipeline "audio/stage")
+  ]
+```
+
+| Helper (MVU) | Surface (adaptive) | Service call | Effect |
+|---|---|---|---|
+| `Audio.playLoop ctx ch key` | `ctx.Audio.playLoop(ch, key)` | `PlayLoop(ch, key)` | start looping on channel `ch`, replacing any track on that channel |
+| `Audio.stopLoop ctx ch` | `ctx.Audio.stopLoop ch` | `StopLoop ch` | stop channel `ch` and reset it to the start |
+| `Audio.stopAllLoops ctx` | `ctx.Audio.stopAllLoops()` | `StopAllLoops()` | stop every named looping channel (SFX and music keep playing) |
+| `Audio.pauseLoop ctx ch` / `resumeLoop ctx ch` | `ctx.Audio.pauseLoop ch` / `resumeLoop ch` | `PauseLoop ch` / `ResumeLoop ch` | park / continue channel `ch` |
+| `Audio.setLoopVolume ctx ch v` | `ctx.Audio.setLoopVolume(ch, v)` | `SetLoopVolume(ch, v)` | channel slider, live (also the fade-in target) |
+| `Audio.fadeLoopIn ctx ch 2.0f` | `ctx.Audio.fadeLoopIn(ch, 2.0f)` | `FadeLoop(ch, last, 2.0f)` | fade channel `ch` in toward its last `setLoopVolume` value |
+| `Audio.fadeLoopOut ctx ch 1.5f` | `ctx.Audio.fadeLoopOut(ch, 1.5f)` | `FadeLoop(ch, 0.0f, 1.5f)` | fade channel `ch` out; stops the channel at the end |
+
+Cross-backend parity notes:
+
+- `Loop` keys live in their own bank namespace on both backends — a key registered as `Music` will not play through `PlayLoop` on either backend.
+- `Seek` and `Position` stay on the primary `Music` channel only, because MonoGame's `SoundEffectInstance` does not expose seek or playback position.
+- **Same key on two channels (raylib):** a single raylib `Music` stream handle cannot play at two independent positions at once. If channel B starts the same `Loop` key that channel A is currently playing, channel A is stopped and detached first. (On MonoGame each channel owns its own `SoundEffectInstance`.)
+- `setLoopVolume` can be called before `playLoop`; the channel remembers its slider value (default `1.0f`) and new tracks on that channel start there.
+- **Platform ceilings:** games choose how many named channels they open; each active channel occupies one stream (raylib) or one `SoundEffectInstance` voice (MonoGame).
 
 ## MVU commands
 

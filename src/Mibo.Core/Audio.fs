@@ -326,9 +326,48 @@ type IAudio =
   /// <param name="seconds">Fade duration in seconds; zero or less jumps straight to the target.</param>
   abstract FadeMusic: targetVolume: float32 * seconds: float32 -> unit
 
+  // ── named looping channels ───────────────────────────────────────────────
+
+  /// <summary>Plays the loop registered under <paramref name="key"/> on the named <paramref name="channel"/>, looping. Replaces any track currently playing on that channel. Unknown keys are silent no-ops.</summary>
+  /// <param name="channel">The game-chosen channel name (e.g. "ambience", "music-layer").</param>
+  /// <param name="key">The game-vocabulary key the loop was registered under in the bank.</param>
+  abstract PlayLoop: channel: string * key: string -> unit
+
+  /// <summary>Stops the named looping <paramref name="channel"/> and resets it to its start. Unknown channels are silent no-ops.</summary>
+  /// <param name="channel">The channel name to stop.</param>
+  abstract StopLoop: channel: string -> unit
+
+  /// <summary>Stops every active named looping channel. Sound effects and the primary music channel keep playing.</summary>
+  abstract StopAllLoops: unit -> unit
+
+  /// <summary>Pauses the named looping <paramref name="channel"/> at its current position. No-op when the channel is not playing.</summary>
+  /// <param name="channel">The channel name to pause.</param>
+  abstract PauseLoop: channel: string -> unit
+
+  /// <summary>Resumes the named looping <paramref name="channel"/> from where it was paused. No-op when the channel is not paused.</summary>
+  /// <param name="channel">The channel name to resume.</param>
+  abstract ResumeLoop: channel: string -> unit
+
+  /// <summary>Sets the volume of the named looping <paramref name="channel"/> live. This is also the volume a later fade-in returns to and that future tracks on this channel start at.</summary>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="volume">Channel volume (1.0 = full, 0.0 = silent). Values outside 0.0..1.0 clamp.</param>
+  abstract SetLoopVolume: channel: string * volume: float32 -> unit
+
+  /// <summary>Fades the named looping <paramref name="channel"/> to <paramref name="targetVolume"/> over <paramref name="seconds"/>. A fade to (or below) zero stops the channel when it completes; a fade to a positive volume leaves it playing.</summary>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="targetVolume">The volume to reach (0.0 = fade out and stop).</param>
+  /// <param name="seconds">Fade duration in seconds; zero or less jumps straight to the target.</param>
+  abstract FadeLoop:
+    channel: string * targetVolume: float32 * seconds: float32 -> unit
+
+  /// <summary>The volume slider value for the named looping <paramref name="channel"/>, as set through <see cref="M:Mibo.Audio.IAudio.SetLoopVolume(System.String,System.Single)"/> (1.0 if never set).</summary>
+  /// <param name="channel">The channel name.</param>
+  /// <returns>The channel slider value, 0.0..1.0.</returns>
+  abstract LoopVolume: channel: string -> float32
+
   // ── global ───────────────────────────────────────────────────────────────
 
-  /// <summary>Sets the master volume that scales the whole mix — every sound effect and the music channel — live, on sounds that are already playing too. Rule on both backends: master volume is the one knob above everything; per-backend engines apply it differently, the services make them behave the same. Music volume is set separately with <see cref="M:Mibo.Audio.IAudio.SetMusicVolume(System.Single)"/>.</summary>
+  /// <summary>Sets the master volume that scales the whole mix — every sound effect, the music channel, and every named looping channel — live, on sounds that are already playing too. Rule on both backends: master volume is the one knob above everything; per-backend engines apply it differently, the services make them behave the same. Music volume is set separately with <see cref="M:Mibo.Audio.IAudio.SetMusicVolume(System.Single)"/> and per-loop volume with <see cref="M:Mibo.Audio.IAudio.SetLoopVolume(System.String,System.Single)"/>.</summary>
   /// <param name="volume">Master volume (1.0 = full). Values outside 0.0..1.0 clamp.</param>
   abstract SetMasterVolume: volume: float32 -> unit
 
@@ -535,3 +574,158 @@ module Fade =
       targetVolume
     else
       startVolume + (targetVolume - startVolume) * (elapsed / duration)
+
+/// <summary>Playback state of a named looping audio channel.</summary>
+[<Struct>]
+type LoopPlaybackState =
+  /// <summary>No track selected, or stopped by <c>StopLoop</c>, <c>StopAllLoops</c>, or a fade-out.</summary>
+  | Stopped
+  /// <summary>A track is playing.</summary>
+  | Playing
+  /// <summary>A track is parked at its position.</summary>
+  | Paused
+
+/// <summary>The backend action requested after updating a looping channel's fade state.</summary>
+[<Struct>]
+type LoopFadeAction =
+  /// <summary>No backend volume or playback change is needed.</summary>
+  | NoChange
+  /// <summary>Apply the given pre-master volume (0.0..1.0) to the backend handle.</summary>
+  | ApplyVolume of volume: float32
+  /// <summary>Stop the backend handle and reset it to its start.</summary>
+  | StopNow
+
+/// <summary>
+/// Portable state machine for one named looping audio channel: playback state,
+/// slider volume, applied (pre-master) volume, and linear fade state. Shared
+/// by both backend services so volume and fade semantics match identically.
+/// </summary>
+[<Struct>]
+type LoopChannelState = {
+  /// <summary>Whether the channel is stopped, playing, or paused.</summary>
+  mutable Playback: LoopPlaybackState
+  /// <summary>The slider volume (0.0..1.0); new tracks start here.</summary>
+  mutable TargetVolume: float32
+  /// <summary>The volume currently applied to the channel before master scaling.</summary>
+  mutable AppliedVolume: float32
+  /// <summary>Whether a fade is currently advancing.</summary>
+  mutable FadeActive: bool
+  /// <summary>Pre-master volume at the start of the active fade.</summary>
+  mutable FadeFrom: float32
+  /// <summary>Pre-master volume at the end of the active fade.</summary>
+  mutable FadeTo: float32
+  /// <summary>Elapsed seconds in the active fade.</summary>
+  mutable FadeElapsed: float32
+  /// <summary>Total duration of the active fade in seconds.</summary>
+  mutable FadeDuration: float32
+  /// <summary>Whether completing the active fade stops the channel.</summary>
+  mutable FadeStopOnComplete: bool
+}
+
+/// <summary>State transitions for <see cref="T:Mibo.Audio.LoopChannelState"/>.</summary>
+module LoopChannel =
+
+  let private clamp01(v: float32) =
+    if v < 0.0f then 0.0f
+    elif v > 1.0f then 1.0f
+    else v
+
+  /// <summary>Creates a stopped channel state with full (1.0) slider volume.</summary>
+  let create() : LoopChannelState = {
+    Playback = LoopPlaybackState.Stopped
+    TargetVolume = 1.0f
+    AppliedVolume = 1.0f
+    FadeActive = false
+    FadeFrom = 1.0f
+    FadeTo = 1.0f
+    FadeElapsed = 0.0f
+    FadeDuration = 0.0f
+    FadeStopOnComplete = false
+  }
+
+  /// <summary>Transitions the channel to playing at its slider volume and cancels any active fade.</summary>
+  let beginPlay(state: byref<LoopChannelState>) : unit =
+    state.FadeActive <- false
+    state.AppliedVolume <- state.TargetVolume
+    state.Playback <- LoopPlaybackState.Playing
+
+  /// <summary>Stops the channel, cancels any active fade, and resets the applied volume to the slider volume.</summary>
+  let stop(state: byref<LoopChannelState>) : unit =
+    state.FadeActive <- false
+    state.AppliedVolume <- state.TargetVolume
+    state.Playback <- LoopPlaybackState.Stopped
+
+  /// <summary>Transitions a playing channel to paused. Returns <c>true</c> if the state changed.</summary>
+  let pause(state: byref<LoopChannelState>) : bool =
+    if state.Playback = LoopPlaybackState.Playing then
+      state.Playback <- LoopPlaybackState.Paused
+      true
+    else
+      false
+
+  /// <summary>Transitions a paused channel to playing. Returns <c>true</c> if the state changed.</summary>
+  let resume(state: byref<LoopChannelState>) : bool =
+    if state.Playback = LoopPlaybackState.Paused then
+      state.Playback <- LoopPlaybackState.Playing
+      true
+    else
+      false
+
+  /// <summary>Clamps and sets the channel slider volume, cancels any active fade, and returns the clamped volume.</summary>
+  let setVolume(volume: float32, state: byref<LoopChannelState>) : float32 =
+    let v = clamp01 volume
+    state.TargetVolume <- v
+    state.AppliedVolume <- v
+    state.FadeActive <- false
+    v
+
+  /// <summary>Starts a fade (or jumps immediately when <paramref name="seconds"/> &lt;= 0) and returns the backend action to execute.</summary>
+  let startFade
+    (targetVolume: float32, seconds: float32, state: byref<LoopChannelState>)
+    : LoopFadeAction =
+    let target = clamp01 targetVolume
+
+    if seconds <= 0.0f then
+      if target <= 0.0f then
+        stop &state
+        LoopFadeAction.StopNow
+      else
+        let v = setVolume(target, &state)
+        LoopFadeAction.ApplyVolume v
+    else
+      state.FadeActive <- true
+      state.FadeFrom <- state.AppliedVolume
+      state.FadeTo <- target
+      state.FadeElapsed <- 0.0f
+      state.FadeDuration <- seconds
+      state.FadeStopOnComplete <- target <= 0.0f
+      LoopFadeAction.NoChange
+
+  /// <summary>Advances an active fade by <paramref name="dt"/> seconds and returns the backend action to execute.</summary>
+  let tick(dt: float32, state: byref<LoopChannelState>) : LoopFadeAction =
+    if not state.FadeActive then
+      LoopFadeAction.NoChange
+    else
+      state.FadeElapsed <- state.FadeElapsed + dt
+
+      let v =
+        Fade.volume
+          state.FadeFrom
+          state.FadeTo
+          state.FadeElapsed
+          state.FadeDuration
+
+      state.AppliedVolume <- v
+
+      if state.FadeElapsed >= state.FadeDuration then
+        state.FadeActive <- false
+
+        if state.FadeStopOnComplete then
+          state.AppliedVolume <- state.TargetVolume
+          state.Playback <- LoopPlaybackState.Stopped
+          LoopFadeAction.StopNow
+        else
+          state.AppliedVolume <- state.FadeTo
+          LoopFadeAction.ApplyVolume state.FadeTo
+      else
+        LoopFadeAction.ApplyVolume v

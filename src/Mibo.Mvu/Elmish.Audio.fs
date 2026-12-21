@@ -212,7 +212,91 @@ module Audio =
       Cmd.ofEffect(Effect(fun _ -> audio.FadeMusic(0.0f, seconds)))
     | ValueNone -> Cmd.none
 
-  /// <summary>Sets the master volume that scales the whole mix — every sound effect and the music channel, live (see <see cref="M:Mibo.Audio.IAudio.SetMasterVolume"/>).</summary>
+  /// <summary>Plays the loop registered under <paramref name="key"/> on the named <paramref name="channel"/>, looping. Replaces any track currently playing on that channel.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The game-chosen channel name (e.g. "ambience").</param>
+  /// <param name="key">The key the loop was registered under in the bank.</param>
+  let playLoop (ctx: GameContext) (channel: string) (key: string) : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.PlayLoop(channel, key)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Stops the named looping <paramref name="channel"/> and resets it to its start.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name to stop.</param>
+  let stopLoop (ctx: GameContext) (channel: string) : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> Cmd.ofEffect(Effect(fun _ -> audio.StopLoop channel))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Stops every active named looping channel. Sound effects and the primary music channel keep playing.</summary>
+  /// <param name="ctx">The game context.</param>
+  let stopAllLoops(ctx: GameContext) : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> Cmd.ofEffect(Effect(fun _ -> audio.StopAllLoops()))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Pauses the named looping <paramref name="channel"/> at its current position.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name to pause.</param>
+  let pauseLoop (ctx: GameContext) (channel: string) : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> Cmd.ofEffect(Effect(fun _ -> audio.PauseLoop channel))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Resumes the named looping <paramref name="channel"/> from where it was paused.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name to resume.</param>
+  let resumeLoop (ctx: GameContext) (channel: string) : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> Cmd.ofEffect(Effect(fun _ -> audio.ResumeLoop channel))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Sets the volume of the named looping <paramref name="channel"/> live. This is also the volume a later <see cref="M:Mibo.Elmish.Audio.fadeLoopIn"/> fades to.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="volume">Channel volume (1.0 = full, 0.0 = silent).</param>
+  let setLoopVolume
+    (ctx: GameContext)
+    (channel: string)
+    (volume: float32)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.SetLoopVolume(channel, volume)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Fades the named looping <paramref name="channel"/> in over <paramref name="seconds"/>, toward the current channel slider value (1.0 if never set).</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="seconds">Fade duration in seconds.</param>
+  let fadeLoopIn
+    (ctx: GameContext)
+    (channel: string)
+    (seconds: float32)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      let target = audio.LoopVolume channel
+      Cmd.ofEffect(Effect(fun _ -> audio.FadeLoop(channel, target, seconds)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Fades the named looping <paramref name="channel"/> out over <paramref name="seconds"/>; the channel stops when the fade completes.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="seconds">Fade duration in seconds.</param>
+  let fadeLoopOut
+    (ctx: GameContext)
+    (channel: string)
+    (seconds: float32)
+    : Cmd<'Msg> =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      Cmd.ofEffect(Effect(fun _ -> audio.FadeLoop(channel, 0.0f, seconds)))
+    | ValueNone -> Cmd.none
+
+  /// <summary>Sets the master volume that scales the whole mix — every sound effect, the music channel, and every named looping channel, live (see <see cref="M:Mibo.Audio.IAudio.SetMasterVolume"/>).</summary>
   /// <param name="ctx">The game context.</param>
   /// <param name="volume">Master volume (1.0 = full).</param>
   let setMasterVolume (ctx: GameContext) (volume: float32) : Cmd<'Msg> =

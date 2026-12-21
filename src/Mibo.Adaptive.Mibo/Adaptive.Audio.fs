@@ -189,7 +189,70 @@ type AudioSurface internal (intents: IntentQueue, ctx: GameContext) =
     | ValueSome audio -> intents.post(fun () -> audio.FadeMusic(0.0f, seconds))
     | ValueNone -> ()
 
-  /// <summary>Sets the master volume that scales the whole mix — every sound effect and the music channel, live (see <see cref="M:Mibo.Audio.IAudio.SetMasterVolume"/>).</summary>
+  /// <summary>Plays the loop registered under <paramref name="key"/> on the named <paramref name="channel"/>, looping. Replaces any track currently playing on that channel.</summary>
+  /// <param name="channel">The game-chosen channel name (e.g. "ambience").</param>
+  /// <param name="key">The key the loop was registered under in the bank.</param>
+  member inline _.playLoop(channel: string, key: string) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> intents.post(fun () -> audio.PlayLoop(channel, key))
+    | ValueNone -> ()
+
+  /// <summary>Stops the named looping <paramref name="channel"/> and resets it to its start.</summary>
+  /// <param name="channel">The channel name to stop.</param>
+  member inline _.stopLoop(channel: string) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> intents.post(fun () -> audio.StopLoop channel)
+    | ValueNone -> ()
+
+  /// <summary>Stops every active named looping channel. Sound effects and the primary music channel keep playing.</summary>
+  member inline _.stopAllLoops() : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> intents.post(fun () -> audio.StopAllLoops())
+    | ValueNone -> ()
+
+  /// <summary>Pauses the named looping <paramref name="channel"/> at its current position.</summary>
+  /// <param name="channel">The channel name to pause.</param>
+  member inline _.pauseLoop(channel: string) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> intents.post(fun () -> audio.PauseLoop channel)
+    | ValueNone -> ()
+
+  /// <summary>Resumes the named looping <paramref name="channel"/> from where it was paused.</summary>
+  /// <param name="channel">The channel name to resume.</param>
+  member inline _.resumeLoop(channel: string) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio -> intents.post(fun () -> audio.ResumeLoop channel)
+    | ValueNone -> ()
+
+  /// <summary>Sets the volume of the named looping <paramref name="channel"/> live. This is also the volume a later <c>fadeLoopIn</c> fades to.</summary>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="volume">Channel volume (1.0 = full, 0.0 = silent).</param>
+  member inline _.setLoopVolume(channel: string, volume: float32) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      intents.post(fun () -> audio.SetLoopVolume(channel, volume))
+    | ValueNone -> ()
+
+  /// <summary>Fades the named looping <paramref name="channel"/> in over <paramref name="seconds"/>, toward the current channel slider value (1.0 if never set), read from the service at post time.</summary>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="seconds">Fade duration in seconds.</param>
+  member inline _.fadeLoopIn(channel: string, seconds: float32) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      intents.post(fun () ->
+        audio.FadeLoop(channel, audio.LoopVolume channel, seconds))
+    | ValueNone -> ()
+
+  /// <summary>Fades the named looping <paramref name="channel"/> out over <paramref name="seconds"/>; the channel stops when the fade completes.</summary>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="seconds">Fade duration in seconds.</param>
+  member inline _.fadeLoopOut(channel: string, seconds: float32) : unit =
+    match GameContext.tryGetService<IAudio> ctx with
+    | ValueSome audio ->
+      intents.post(fun () -> audio.FadeLoop(channel, 0.0f, seconds))
+    | ValueNone -> ()
+
+  /// <summary>Sets the master volume that scales the whole mix — every sound effect, the music channel, and every named looping channel, live (see <see cref="M:Mibo.Audio.IAudio.SetMasterVolume"/>).</summary>
   /// <param name="volume">Master volume (1.0 = full).</param>
   member inline _.setMasterVolume(volume: float32) : unit =
     match GameContext.tryGetService<IAudio> ctx with

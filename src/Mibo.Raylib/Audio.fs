@@ -43,6 +43,14 @@ type private MusicChannelState =
   /// <summary>A track is parked at its position.</summary>
   | Paused
 
+/// <summary>Per-name looping stream channel state on raylib.</summary>
+type private RaylibLoopChannel = {
+  mutable HasTrack: bool
+  mutable Key: string
+  mutable Track: Music
+  mutable State: LoopChannelState
+}
+
 /// <summary>
 /// The raylib-backed <see cref="T:Mibo.Audio.IAudio"/>: file-path sound/music
 /// registration, an 8-alias ring per sound, a single music channel, and the
@@ -78,6 +86,8 @@ type AudioService(baseAssetPath: string voption) as this =
 
   let sounds = Dictionary<string, SoundBankEntry>()
   let musics = Dictionary<string, Music>()
+  let loops = Dictionary<string, Music>()
+  let loopChannels = Dictionary<string, RaylibLoopChannel>()
 
   let mutable disposed = false
 
@@ -186,6 +196,51 @@ type AudioService(baseAssetPath: string voption) as this =
     if hasMusic && not disposed then
       Raylib.SetMusicVolume(currentMusic, v)
 
+  member private _.getOrCreateLoopChannel(channel: string) =
+    match loopChannels.TryGetValue(channel) with
+    | true, ch -> ch
+    | false, _ ->
+      let ch = {
+        HasTrack = false
+        Key = ""
+        Track = Unchecked.defaultof<Music>
+        State = LoopChannel.create()
+      }
+
+      loopChannels.Add(channel, ch)
+      ch
+
+  member private _.stopLoopChannel(ch: RaylibLoopChannel) =
+    if ch.HasTrack && not disposed then
+      Raylib.StopMusicStream(ch.Track)
+
+    ch.HasTrack <- false
+    ch.Key <- ""
+    LoopChannel.stop &ch.State
+
+  member private this.playLoopKey(channel: string, key: string) =
+    match loops.TryGetValue(key) with
+    | true, m when not disposed ->
+      // A single raylib Music stream handle cannot play at two independent
+      // positions at once, so detach any other channel currently holding it.
+      for KeyValue(otherName, otherCh) in loopChannels do
+        if otherName <> channel && otherCh.HasTrack && otherCh.Key = key then
+          this.stopLoopChannel otherCh
+
+      let ch = this.getOrCreateLoopChannel channel
+
+      if ch.HasTrack then
+        Raylib.StopMusicStream(ch.Track)
+
+      LoopChannel.beginPlay &ch.State
+      ch.Track <- m
+      ch.Key <- key
+      ch.HasTrack <- true
+      ch.Track.Looping <- CBool true
+      Raylib.SetMusicVolume(ch.Track, ch.State.AppliedVolume)
+      Raylib.PlayMusicStream(ch.Track)
+    | _ -> ()
+
   /// <summary>Registers a sound effect from a file path. Loading a key twice keeps the first registration. A file that fails to load is skipped (raylib logs a warning) — its key plays nothing.</summary>
   /// <param name="key">The game-vocabulary key to play the sound with (e.g. "jump").</param>
   /// <param name="path">File path (relative to the program's asset base path when one is set).</param>
@@ -223,6 +278,16 @@ type AudioService(baseAssetPath: string voption) as this =
       if Raylib.IsMusicValid(music).AsBool() then
         musics.Add(key, music)
 
+  /// <summary>Registers a looping stream for named looping channels from a file path. Loading a key twice keeps the first registration. A file that fails to load is skipped (raylib logs a warning) — the key plays nothing.</summary>
+  /// <param name="key">The game-vocabulary key to play on a named loop channel (e.g. "ambience").</param>
+  /// <param name="path">File path (relative to the program's asset base path when one is set).</param>
+  member _.RegisterLoop(key: string, path: string) =
+    if not(loops.ContainsKey key) then
+      let music = Raylib.LoadMusicStream(resolvePath path)
+
+      if Raylib.IsMusicValid(music).AsBool() then
+        loops.Add(key, music)
+
   /// <summary>The current music slider value — the volume a fade-in returns to.</summary>
   member _.MusicVolume() : float32 = musicVolume
 
@@ -256,6 +321,21 @@ type AudioService(baseAssetPath: string voption) as this =
 
             appliedVolume <- musicVolume
             musicState <- MusicChannelState.Stopped
+
+      for KeyValue(_, ch) in loopChannels do
+        if ch.HasTrack && ch.State.Playback = LoopPlaybackState.Playing then
+          Raylib.UpdateMusicStream(ch.Track)
+
+        match LoopChannel.tick(dt, &ch.State) with
+        | LoopFadeAction.NoChange -> ()
+        | LoopFadeAction.ApplyVolume v ->
+          if ch.HasTrack then
+            Raylib.SetMusicVolume(ch.Track, v)
+        | LoopFadeAction.StopNow ->
+          if ch.HasTrack then
+            Raylib.StopMusicStream(ch.Track)
+            ch.HasTrack <- false
+            ch.Key <- ""
 
       // Re-attenuate live 3D plays against the current listener and config.
       for KeyValue(_, entry) in sounds do
@@ -297,6 +377,18 @@ type AudioService(baseAssetPath: string voption) as this =
         Raylib.UnloadMusicStream(m)
 
       musics.Clear()
+
+      for KeyValue(_, ch) in loopChannels do
+        if ch.HasTrack then
+          Raylib.StopMusicStream(ch.Track)
+          ch.HasTrack <- false
+
+      loopChannels.Clear()
+
+      for KeyValue(_, m) in loops do
+        Raylib.UnloadMusicStream(m)
+
+      loops.Clear()
 
   interface IAudio with
     member this.Play(key: string) : unit = this.playKey(key, Voice.center)
@@ -396,6 +488,61 @@ type AudioService(baseAssetPath: string voption) as this =
         fadeElapsed <- 0.0f
         fadeDuration <- seconds
         fadeStopOnComplete <- target <= 0.0f
+
+    member this.PlayLoop(channel: string, key: string) : unit =
+      this.playLoopKey(channel, key)
+
+    member this.StopLoop(channel: string) : unit =
+      match loopChannels.TryGetValue(channel) with
+      | true, ch -> this.stopLoopChannel ch
+      | false, _ -> ()
+
+    member this.StopAllLoops() : unit =
+      for KeyValue(_, ch) in loopChannels do
+        this.stopLoopChannel ch
+
+    member _.PauseLoop(channel: string) : unit =
+      if not disposed then
+        match loopChannels.TryGetValue(channel) with
+        | true, ch when ch.HasTrack && LoopChannel.pause &ch.State ->
+          Raylib.PauseMusicStream(ch.Track)
+        | _ -> ()
+
+    member _.ResumeLoop(channel: string) : unit =
+      if not disposed then
+        match loopChannels.TryGetValue(channel) with
+        | true, ch when ch.HasTrack && LoopChannel.resume &ch.State ->
+          Raylib.ResumeMusicStream(ch.Track)
+        | _ -> ()
+
+    member this.SetLoopVolume(channel: string, volume: float32) : unit =
+      let ch = this.getOrCreateLoopChannel channel
+      let v = LoopChannel.setVolume(volume, &ch.State)
+
+      if ch.HasTrack && not disposed then
+        Raylib.SetMusicVolume(ch.Track, v)
+
+    member this.FadeLoop
+      (channel: string, targetVolume: float32, seconds: float32)
+      : unit =
+      if seconds <= 0.0f && clamp01 targetVolume <= 0.0f then
+        match loopChannels.TryGetValue(channel) with
+        | true, ch -> this.stopLoopChannel ch
+        | false, _ -> ()
+      else
+        let ch = this.getOrCreateLoopChannel channel
+
+        match LoopChannel.startFade(targetVolume, seconds, &ch.State) with
+        | LoopFadeAction.NoChange -> ()
+        | LoopFadeAction.ApplyVolume v ->
+          if ch.HasTrack && not disposed then
+            Raylib.SetMusicVolume(ch.Track, v)
+        | LoopFadeAction.StopNow -> this.stopLoopChannel ch
+
+    member _.LoopVolume(channel: string) : float32 =
+      match loopChannels.TryGetValue(channel) with
+      | true, ch -> ch.State.TargetVolume
+      | false, _ -> 1.0f
 
     member _.SetMasterVolume(volume: float32) : unit =
       // raylib's device master already scales the whole mix (sounds + music),

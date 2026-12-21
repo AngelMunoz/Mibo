@@ -153,6 +153,10 @@ type AudioService =
   /// <param name="key">The game-vocabulary key to start the track with (e.g. "overworld").</param>
   /// <param name="source">The <see cref="T:Mibo.Elmish.Source"/> to load from.</param>
   member RegisterMusic: key: string * source: Source -> unit
+  /// <summary>Registers a looping sound for named looping channels from a pipeline asset or a loose WAV file. Loading a key twice keeps the first registration.</summary>
+  /// <param name="key">The game-vocabulary key to play on a named loop channel (e.g. "ambience").</param>
+  /// <param name="source">The <see cref="T:Mibo.Elmish.Source"/> to load from.</param>
+  member RegisterLoop: key: string * source: Source -> unit
   /// <summary>Advances music fades and 3D re-attenuation by one frame. The host calls this every frame; calling it yourself double-steps the fades.</summary>
   /// <param name="dt">Elapsed seconds since the last frame.</param>
   member Tick: dt: float32 -> unit
