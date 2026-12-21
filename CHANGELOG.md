@@ -24,6 +24,7 @@
 
 ### Fixed
 
+- **MonoGame:** captured mouse input no longer emits a large initial jump on the first active poll (launch, capture toggle, or window focus regain).
 - **MonoGame:** DesktopGL screenshots now save with the correct top-down orientation.
 - **Raylib:** screenshot capture now flushes pending draw commands before it reads the frame.
 
