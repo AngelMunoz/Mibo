@@ -1,5 +1,6 @@
 module Mibo.Core.Tests.Audio
 
+open System.Numerics
 open Expecto
 open Mibo.Audio
 
@@ -135,6 +136,224 @@ let tests =
           Attenuation2D.compute (0.0f, 0.0f, 0.0f) (500.0f, 0.0f) 100.0f
 
         Expect.equal voice.Volume 0.0f "clamped to silence"
+    ]
+
+    testList "Spatial3D" [
+      testCase "emitter on listener is full volume, centered, normal pitch"
+      <| fun _ ->
+        let voice =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at Vector3.Zero)
+            Voice.center
+            SpatialConfig3D.defaults
+
+        Expect.equal voice.Volume 1.0f "full volume at zero distance"
+        Expect.equal voice.Pan 0.0f "centered at zero distance"
+        Expect.equal voice.Pitch 1.0f "normal pitch at zero distance"
+
+      testCase "right-handed pan: +X is right, -X is left, -Z is center"
+      <| fun _ ->
+        let listener = AudioListener3D.identity
+
+        let right =
+          Spatial3D.compute
+            listener
+            (AudioEmitter3D.at(Vector3(10.0f, 0.0f, 0.0f)))
+            Voice.center
+            SpatialConfig3D.defaults
+
+        let left =
+          Spatial3D.compute
+            listener
+            (AudioEmitter3D.at(Vector3(-10.0f, 0.0f, 0.0f)))
+            Voice.center
+            SpatialConfig3D.defaults
+
+        let ahead =
+          Spatial3D.compute
+            listener
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -10.0f)))
+            Voice.center
+            SpatialConfig3D.defaults
+
+        Expect.floatClose Accuracy.medium (float right.Pan) 1.0 "hard right"
+        Expect.floatClose Accuracy.medium (float left.Pan) -1.0 "hard left"
+        Expect.floatClose Accuracy.medium (float ahead.Pan) 0.0 "centered"
+
+      testCase "inverse-distance attenuation matches minDist / distance"
+      <| fun _ ->
+        let config = {
+          SpatialConfig3D.defaults with
+              Attenuation = SpatialAttenuation.InverseDistance
+              MinDistance = 2.0f
+              Rolloff = 1.0f
+        }
+
+        let voice =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -8.0f)))
+            Voice.center
+            config
+
+        Expect.floatClose
+          Accuracy.medium
+          (float voice.Volume)
+          0.25
+          "2 / 8 = 0.25"
+
+      testCase "linear attenuation falls off from MinDistance to MaxDistance"
+      <| fun _ ->
+        let config = {
+          SpatialConfig3D.defaults with
+              Attenuation = SpatialAttenuation.Linear
+              MinDistance = 10.0f
+              MaxDistance = 50.0f
+        }
+
+        let atMin =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -10.0f)))
+            Voice.center
+            config
+
+        let mid =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -30.0f)))
+            Voice.center
+            config
+
+        let pastMax =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -60.0f)))
+            Voice.center
+            config
+
+        Expect.floatClose Accuracy.medium (float atMin.Volume) 1.0 "at min"
+        Expect.floatClose Accuracy.medium (float mid.Volume) 0.5 "midpoint"
+        Expect.equal pastMax.Volume 0.0f "silent beyond max"
+
+      testCase "exponential attenuation applies rolloff exponent"
+      <| fun _ ->
+        let config = {
+          SpatialConfig3D.defaults with
+              Attenuation = SpatialAttenuation.Exponential
+              MinDistance = 2.0f
+              Rolloff = 2.0f
+        }
+
+        let voice =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -4.0f)))
+            Voice.center
+            config
+
+        Expect.floatClose
+          Accuracy.medium
+          (float voice.Volume)
+          0.25
+          "(4/2)^(-2) = 0.25"
+
+      testCase "DistanceScale scales world units"
+      <| fun _ ->
+        let config = {
+          SpatialConfig3D.defaults with
+              Attenuation = SpatialAttenuation.InverseDistance
+              MinDistance = 1.0f
+              DistanceScale = 4.0f
+        }
+
+        let voice =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(0.0f, 0.0f, -8.0f)))
+            Voice.center
+            config
+
+        // scaledDist = 8 / 4 = 2 -> volume = 1 / 2 = 0.5
+        Expect.floatClose Accuracy.medium (float voice.Volume) 0.5 "scaled"
+
+      testCase "base voice volume scales attenuated result and ignores base pan"
+      <| fun _ ->
+        let baseVoice = {
+          Volume = 0.5f
+          Pan = -1.0f
+          Pitch = 1.0f
+        }
+
+        let voice =
+          Spatial3D.compute
+            AudioListener3D.identity
+            (AudioEmitter3D.at(Vector3(10.0f, 0.0f, 0.0f)))
+            baseVoice
+            {
+              SpatialConfig3D.defaults with
+                  MinDistance = 10.0f
+            }
+
+        Expect.floatClose Accuracy.medium (float voice.Volume) 0.5 "scaled vol"
+        Expect.floatClose Accuracy.medium (float voice.Pan) 1.0 "geometry pan"
+
+      testCase "Doppler raises pitch when approaching and lowers when receding"
+      <| fun _ ->
+        let emitterApproaching =
+          AudioEmitter3D.moving
+            (Vector3(0.0f, 0.0f, -20.0f))
+            (Vector3(0.0f, 0.0f, 50.0f))
+
+        let emitterReceding =
+          AudioEmitter3D.moving
+            (Vector3(0.0f, 0.0f, -20.0f))
+            (Vector3(0.0f, 0.0f, -50.0f))
+
+        let approaching =
+          Spatial3D.compute
+            AudioListener3D.identity
+            emitterApproaching
+            Voice.center
+            SpatialConfig3D.defaults
+
+        let receding =
+          Spatial3D.compute
+            AudioListener3D.identity
+            emitterReceding
+            Voice.center
+            SpatialConfig3D.defaults
+
+        let disabled =
+          Spatial3D.compute
+            AudioListener3D.identity
+            emitterApproaching
+            Voice.center
+            {
+              SpatialConfig3D.defaults with
+                  DopplerScale = 0.0f
+            }
+
+        Expect.isGreaterThan approaching.Pitch 1.0f "higher pitch approaching"
+        Expect.isLessThan receding.Pitch 1.0f "lower pitch receding"
+        Expect.equal disabled.Pitch 1.0f "Doppler off"
+
+      testCase "supersonic relative velocity clamps pitch into portable range"
+      <| fun _ ->
+        let emitter =
+          AudioEmitter3D.moving
+            (Vector3(0.0f, 0.0f, -10.0f))
+            (Vector3(0.0f, 0.0f, 1000.0f))
+
+        let voice =
+          Spatial3D.compute
+            AudioListener3D.identity
+            emitter
+            Voice.center
+            SpatialConfig3D.defaults
+
+        Expect.equal voice.Pitch 2.0f "clamped at upper octave"
     ]
 
     testList "Fade" [
