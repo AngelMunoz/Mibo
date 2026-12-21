@@ -335,7 +335,90 @@ module GamepadButtonCode =
 // Mirrors the shape of the raylib InputPolling module.
 // ─────────────────────────────────────────────────────────────────────────────
 
-module private InputPolling =
+[<Struct>]
+type internal MouseCaptureStepArgs = {
+  CurrX: int
+  CurrY: int
+  PrevX: int
+  PrevY: int
+  Width: int
+  Height: int
+  IsCapturedActive: bool
+  NeedsReset: bool
+}
+
+[<Struct>]
+type internal MouseCaptureStep = {
+  DeltaX: int
+  DeltaY: int
+  ReportedX: int
+  ReportedY: int
+  NewPrevX: int
+  NewPrevY: int
+  ShouldRecenter: bool
+  CenterX: int
+  CenterY: int
+  NextNeedsReset: bool
+}
+
+module internal InputPolling =
+
+  let resolveMouseStep(args: MouseCaptureStepArgs) : MouseCaptureStep =
+    if not args.IsCapturedActive then
+      {
+        DeltaX = args.CurrX - args.PrevX
+        DeltaY = args.CurrY - args.PrevY
+        ReportedX = args.CurrX
+        ReportedY = args.CurrY
+        NewPrevX = args.CurrX
+        NewPrevY = args.CurrY
+        ShouldRecenter = false
+        CenterX = 0
+        CenterY = 0
+        NextNeedsReset = true
+      }
+    else
+      let struct (cx, cy) = args.Width / 2, args.Height / 2
+      let margin = 50 // pixels from edge before re-centering
+
+      let nearEdge =
+        args.CurrX < margin
+        || args.CurrX > args.Width - margin
+        || args.CurrY < margin
+        || args.CurrY > args.Height - margin
+
+      let struct (dx, dy) =
+        if args.NeedsReset then
+          struct (0, 0)
+        else
+          struct (args.CurrX - args.PrevX, args.CurrY - args.PrevY)
+
+      if nearEdge then
+        {
+          DeltaX = dx
+          DeltaY = dy
+          ReportedX = cx
+          ReportedY = cy
+          NewPrevX = cx
+          NewPrevY = cy
+          ShouldRecenter = true
+          CenterX = cx
+          CenterY = cy
+          NextNeedsReset = false
+        }
+      else
+        {
+          DeltaX = dx
+          DeltaY = dy
+          ReportedX = args.CurrX
+          ReportedY = args.CurrY
+          NewPrevX = args.CurrX
+          NewPrevY = args.CurrY
+          ShouldRecenter = false
+          CenterX = cx
+          CenterY = cy
+          NextNeedsReset = false
+        }
 
   // Only iterate over keys that are likely to produce a meaningful KeyCode.
   let allKeys = Enum.GetValues(typeof<Keys>) :?> Keys[]
@@ -376,6 +459,7 @@ module private InputPolling =
 
   let pollMouseCapturing
     (prevMouse: byref<MouseState>)
+    (needsCaptureReset: byref<bool>)
     (captureMode: MouseCapture)
     (game: Microsoft.Xna.Framework.Game)
     (trigger: MouseDelta -> unit)
@@ -387,31 +471,32 @@ module private InputPolling =
     // mouse movement for FPS-style look without the cursor reaching the edge,
     // while keeping deltas smooth (re-centering every frame can cause jitter
     // on WinForms where Mouse.SetPosition is asynchronous via the message pump).
-    let struct (deltaX, deltaY, reportedX, reportedY, newPrevX, newPrevY) =
-      match captureMode with
-      | MouseCapture.Captured when game.IsActive ->
-        let w = game.Window.ClientBounds.Width
-        let h = game.Window.ClientBounds.Height
-        let struct (cx, cy) = w / 2, h / 2
-        let margin = 50 // pixels from edge before re-centering
+    // On the first active captured poll (initial launch, capture toggle, or
+    // focus regain), resolveMouseStep zeroes the delta to reset the baseline
+    // without snapping the camera.
+    let step =
+      resolveMouseStep {
+        CurrX = curr.X
+        CurrY = curr.Y
+        PrevX = prevMouse.X
+        PrevY = prevMouse.Y
+        Width = game.Window.ClientBounds.Width
+        Height = game.Window.ClientBounds.Height
+        IsCapturedActive = captureMode = MouseCapture.Captured && game.IsActive
+        NeedsReset = needsCaptureReset
+      }
 
-        let struct (dx, dy) = curr.X - prevMouse.X, curr.Y - prevMouse.Y
+    if step.ShouldRecenter then
+      Mouse.SetPosition(step.CenterX, step.CenterY)
 
-        // Re-center only when near the edge to avoid jitter from async SetPosition
-        let nearEdge =
-          curr.X < margin
-          || curr.X > w - margin
-          || curr.Y < margin
-          || curr.Y > h - margin
+    needsCaptureReset <- step.NextNeedsReset
 
-        if nearEdge then
-          Mouse.SetPosition(cx, cy)
-          dx, dy, cx, cy, cx, cy
-        else
-          dx, dy, curr.X, curr.Y, curr.X, curr.Y
-      | _ ->
-        let struct (dx, dy) = curr.X - prevMouse.X, curr.Y - prevMouse.Y
-        dx, dy, curr.X, curr.Y, curr.X, curr.Y
+    let deltaX = step.DeltaX
+    let deltaY = step.DeltaY
+    let reportedX = step.ReportedX
+    let reportedY = step.ReportedY
+    let newPrevX = step.NewPrevX
+    let newPrevY = step.NewPrevY
 
     let posChanged = deltaX <> 0 || deltaY <> 0
     let scrollDelta = curr.ScrollWheelValue - prevMouse.ScrollWheelValue
@@ -642,6 +727,7 @@ module Input =
     let prevConnected = Array.create 4 false
     let prevGamepad = Array.init 4 (fun i -> GamePad.GetState(i))
     let mutable mouseCapture = MouseCapture.Free
+    let mutable needsCaptureReset = true
 
     let isMouseButtonDown(button: MouseButtonCode) =
       match button with
@@ -681,6 +767,7 @@ module Input =
 
           InputPolling.pollMouseCapturing
             &prevMouse
+            &needsCaptureReset
             mouseCapture
             game
             mouseDelta.Trigger
@@ -699,7 +786,11 @@ module Input =
         member _.GamepadDelta = gamepadDelta.Publish
         member _.GamepadConnection = gamepadConnection.Publish
 
-        member _.SetMouseCapture(mode) = mouseCapture <- mode
+        member _.SetMouseCapture(mode) =
+          if mode <> mouseCapture then
+            needsCaptureReset <- true
+
+          mouseCapture <- mode
 
         member _.IsKeyDown(key) =
           key <> KeyCode.Unknown

@@ -29,5 +29,34 @@ module GamepadButtonCode =
   /// Returns <c>Buttons.None</c> for <see cref="F:Mibo.Input.GamepadButtonCode.Unknown"/>.</summary>
   val toMonoGameButton: b: GamepadButtonCode -> Buttons
 
+[<Struct>]
+type internal MouseCaptureStepArgs = {
+  CurrX: int
+  CurrY: int
+  PrevX: int
+  PrevY: int
+  Width: int
+  Height: int
+  IsCapturedActive: bool
+  NeedsReset: bool
+}
+
+[<Struct>]
+type internal MouseCaptureStep = {
+  DeltaX: int
+  DeltaY: int
+  ReportedX: int
+  ReportedY: int
+  NewPrevX: int
+  NewPrevY: int
+  ShouldRecenter: bool
+  CenterX: int
+  CenterY: int
+  NextNeedsReset: bool
+}
+
+module internal InputPolling =
+  val resolveMouseStep: args: MouseCaptureStepArgs -> MouseCaptureStep
+
 module Input =
   val internal create: game: Microsoft.Xna.Framework.Game -> IInput
