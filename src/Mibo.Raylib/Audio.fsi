@@ -62,6 +62,10 @@ type AudioService =
   /// <param name="key">The game-vocabulary key to start the track with (e.g. "overworld").</param>
   /// <param name="path">File path (relative to the program's asset base path when one is set).</param>
   member RegisterMusic: key: string * path: string -> unit
+  /// <summary>Registers a looping stream for named looping channels from a file path. Loading a key twice keeps the first registration. A file that fails to load is skipped (raylib logs a warning) — the key plays nothing.</summary>
+  /// <param name="key">The game-vocabulary key to play on a named loop channel (e.g. "ambience").</param>
+  /// <param name="path">File path (relative to the program's asset base path when one is set).</param>
+  member RegisterLoop: key: string * path: string -> unit
   /// <summary>The current music slider value — the volume a fade-in returns to.</summary>
   member MusicVolume: unit -> float32
   /// <summary>Advances music streaming and fade interpolation by one frame. The host calls this every frame; calling it yourself double-steps the music.</summary>

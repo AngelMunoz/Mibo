@@ -80,7 +80,49 @@ module Audio =
   /// <param name="ctx">The game context.</param>
   /// <param name="seconds">Fade duration in seconds.</param>
   val fadeMusicOut: ctx: GameContext -> seconds: float32 -> Cmd<'Msg>
-  /// <summary>Sets the master volume that scales the whole mix — every sound effect and the music channel, live (see <see cref="M:Mibo.Audio.IAudio.SetMasterVolume"/>).</summary>
+  /// <summary>Plays the loop registered under <paramref name="key"/> on the named <paramref name="channel"/>, looping. Replaces any track currently playing on that channel.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The game-chosen channel name (e.g. "ambience").</param>
+  /// <param name="key">The key the loop was registered under in the bank.</param>
+  val playLoop: ctx: GameContext -> channel: string -> key: string -> Cmd<'Msg>
+  /// <summary>Stops the named looping <paramref name="channel"/> and resets it to its start.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name to stop.</param>
+  val stopLoop: ctx: GameContext -> channel: string -> Cmd<'Msg>
+  /// <summary>Stops every active named looping channel. Sound effects and the primary music channel keep playing.</summary>
+  /// <param name="ctx">The game context.</param>
+  val stopAllLoops: ctx: GameContext -> Cmd<'Msg>
+  /// <summary>Pauses the named looping <paramref name="channel"/> at its current position.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name to pause.</param>
+  val pauseLoop: ctx: GameContext -> channel: string -> Cmd<'Msg>
+  /// <summary>Resumes the named looping <paramref name="channel"/> from where it was paused.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name to resume.</param>
+  val resumeLoop: ctx: GameContext -> channel: string -> Cmd<'Msg>
+
+  /// <summary>Sets the volume of the named looping <paramref name="channel"/> live. This is also the volume a later <see cref="M:Mibo.Elmish.Audio.fadeLoopIn"/> fades to.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="volume">Channel volume (1.0 = full, 0.0 = silent).</param>
+  val setLoopVolume:
+    ctx: GameContext -> channel: string -> volume: float32 -> Cmd<'Msg>
+
+  /// <summary>Fades the named looping <paramref name="channel"/> in over <paramref name="seconds"/>, toward the current channel slider value (1.0 if never set).</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="seconds">Fade duration in seconds.</param>
+  val fadeLoopIn:
+    ctx: GameContext -> channel: string -> seconds: float32 -> Cmd<'Msg>
+
+  /// <summary>Fades the named looping <paramref name="channel"/> out over <paramref name="seconds"/>; the channel stops when the fade completes.</summary>
+  /// <param name="ctx">The game context.</param>
+  /// <param name="channel">The channel name.</param>
+  /// <param name="seconds">Fade duration in seconds.</param>
+  val fadeLoopOut:
+    ctx: GameContext -> channel: string -> seconds: float32 -> Cmd<'Msg>
+
+  /// <summary>Sets the master volume that scales the whole mix — every sound effect, the music channel, and every named looping channel, live (see <see cref="M:Mibo.Audio.IAudio.SetMasterVolume"/>).</summary>
   /// <param name="ctx">The game context.</param>
   /// <param name="volume">Master volume (1.0 = full).</param>
   val setMasterVolume: ctx: GameContext -> volume: float32 -> Cmd<'Msg>

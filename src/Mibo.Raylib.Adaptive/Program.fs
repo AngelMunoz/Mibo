@@ -31,6 +31,8 @@ module AdaptiveRaylibProgram =
     | Sound of key: string * path: string
     /// <summary>A music track for the single music channel.</summary>
     | Music of key: string * path: string
+    /// <summary>A looping stream for named looping channels (plays with <c>ctx.Audio.playLoop</c>).</summary>
+    | Loop of key: string * path: string
 
   /// <summary>
   /// Configures the game's sound bank: every entry loads before the program's
@@ -68,4 +70,5 @@ module AdaptiveRaylibProgram =
           match entry with
           | Sound(key, path) -> audio.RegisterSound(key, path)
           | Music(key, path) -> audio.RegisterMusic(key, path)
+          | Loop(key, path) -> audio.RegisterLoop(key, path)
       | ValueNone -> ())
