@@ -384,9 +384,9 @@ type IAudio =
 /// <summary>
 /// 2D positional attenuation: turns a listener facing plus listener/source
 /// positions into a <see cref="T:Mibo.Audio.Voice"/> (Volume and Pan set,
-/// Pitch 1). This is the portable alternative to the MonoGame-only 3D audio
-/// surface — raylib has no listener model, so the Core contract only promises
-/// flat 2D attenuation.
+/// Pitch 1). A lightweight helper for flat 2D games alongside the portable 3D
+/// audio surface on <see cref="T:Mibo.Audio.IAudio"/> (<c>SetListener3D</c>,
+/// <c>Play3D</c>, and <see cref="T:Mibo.Audio.Spatial3D"/>).
 /// </summary>
 /// <remarks>
 /// Volume falls off linearly from 1.0 at the listener's position to 0.0 at

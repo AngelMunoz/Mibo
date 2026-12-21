@@ -82,12 +82,14 @@ type private MusicChannelState =
   | Paused
 
 /// <summary>
-/// The MonoGame-only 3D audio surface, extending <see cref="T:Mibo.Audio.IAudio"/>
-/// the way the backend's <c>IAssets</c> extends <c>IAssetCache</c>. Registered
-/// alongside <c>IAudio</c> by the MonoGame hosts; resolve it with
-/// <c>GameContext.getService&lt;MonoGameAudio&gt; ctx</c>. The raylib backend
-/// has no listener model, so 3D positioning is not part of the portable
-/// contract — the Core <c>Attenuation2D</c> helper covers the portable case.
+/// Legacy MonoGame-specific 3D audio surface extending <see cref="T:Mibo.Audio.IAudio"/>
+/// with <c>Microsoft.Xna.Framework.Vector3</c> signatures. Portable 3D audio is
+/// now part of <see cref="T:Mibo.Audio.IAudio"/> (<c>SetListener3D</c>,
+/// <c>SetSpatialConfig</c>, <c>SpatialConfig</c>, and <c>Play3D</c> using
+/// <c>System.Numerics.Vector3</c> and <c>SpatialMode</c>); <c>MonoGameAudio</c>
+/// remains registered alongside <c>IAudio</c> for backward compatibility and
+/// stays synced with <c>IAudio</c>'s listener, <c>DistanceScale</c>, and
+/// <c>DopplerScale</c>.
 /// </summary>
 type MonoGameAudio =
   inherit IAudio
