@@ -92,6 +92,13 @@ type private MusicChannelState =
   /// <summary>A track is parked at its position.</summary>
   | Paused
 
+/// <summary>Per-name looping channel state backed by a dedicated <c>SoundEffectInstance</c>.</summary>
+type private MonoGameLoopChannel = {
+  mutable Key: string
+  mutable Instance: SoundEffectInstance
+  mutable State: LoopChannelState
+}
+
 /// <summary>
 /// The MonoGame-only 3D audio surface, extending <see cref="T:Mibo.Audio.IAudio"/>
 /// the way the backend's <c>IAssets</c> extends <c>IAssetCache</c>. Registered
@@ -162,6 +169,9 @@ type AudioService(content: ContentManager) =
   let fileOwned = HashSet<string>()
 
   let musics = Dictionary<string, Song>()
+  let loops = Dictionary<string, SoundEffect>()
+  let fileOwnedLoops = HashSet<string>()
+  let loopChannels = Dictionary<string, MonoGameLoopChannel>()
 
   let mutable disposed = false
 
@@ -286,6 +296,47 @@ type AudioService(content: ContentManager) =
     fadeActive <- false
     applyMusicVolume()
 
+  member private _.getOrCreateLoopChannel(channel: string) =
+    match loopChannels.TryGetValue(channel) with
+    | true, ch -> ch
+    | false, _ ->
+      let ch = {
+        Key = ""
+        Instance = null
+        State = LoopChannel.create()
+      }
+
+      loopChannels.Add(channel, ch)
+      ch
+
+  member private _.stopLoopChannel(ch: MonoGameLoopChannel) =
+    if not(isNull ch.Instance) && not disposed then
+      ch.Instance.Stop()
+
+    LoopChannel.stop &ch.State
+
+  member private this.playLoopKey(channel: string, key: string) =
+    match loops.TryGetValue(key) with
+    | true, effect when not disposed ->
+      let ch = this.getOrCreateLoopChannel channel
+
+      if ch.Key = key && not(isNull ch.Instance) then
+        ch.Instance.Stop()
+      else
+        if not(isNull ch.Instance) then
+          ch.Instance.Stop()
+          ch.Instance.Dispose()
+
+        let instance = effect.CreateInstance()
+        instance.IsLooped <- true
+        ch.Instance <- instance
+        ch.Key <- key
+
+      LoopChannel.beginPlay &ch.State
+      ch.Instance.Volume <- ch.State.AppliedVolume
+      ch.Instance.Play()
+    | _ -> ()
+
   member private this.play3DKey
     (
       key: string,
@@ -359,6 +410,17 @@ type AudioService(content: ContentManager) =
       | File _ -> fileOwned.Add key |> ignore
       | Pipeline _ -> ()
 
+  /// <summary>Registers a looping sound for named looping channels from a pipeline asset or a loose WAV file. Loading a key twice keeps the first registration.</summary>
+  /// <param name="key">The game-vocabulary key to play on a named loop channel (e.g. "ambience").</param>
+  /// <param name="source">The <see cref="T:Mibo.Elmish.Source"/> to load from.</param>
+  member _.RegisterLoop(key: string, source: Source) =
+    if not(loops.ContainsKey key) then
+      loops.Add(key, loadEffect source)
+
+      match source with
+      | File _ -> fileOwnedLoops.Add key |> ignore
+      | Pipeline _ -> ()
+
   /// <summary>Advances music fades and 3D re-attenuation by one frame. The host calls this every frame; calling it yourself double-steps the fades.</summary>
   /// <param name="dt">Elapsed seconds since the last frame.</param>
   member _.Tick(dt: float32) : unit =
@@ -379,6 +441,16 @@ type AudioService(content: ContentManager) =
             MediaPlayer.Stop()
             appliedVolume <- musicVolume
             musicState <- MusicChannelState.Stopped
+
+      for KeyValue(_, ch) in loopChannels do
+        match LoopChannel.tick(dt, &ch.State) with
+        | LoopFadeAction.NoChange -> ()
+        | LoopFadeAction.ApplyVolume v ->
+          if not(isNull ch.Instance) then
+            ch.Instance.Volume <- v
+        | LoopFadeAction.StopNow ->
+          if not(isNull ch.Instance) then
+            ch.Instance.Stop()
 
       // Re-attenuate live 3D plays against the current listener. The entry
       // flag keeps the sweep at one bool read for keys that never play in
@@ -419,9 +491,22 @@ type AudioService(content: ContentManager) =
         if fileOwned.Contains key then
           song.Dispose()
 
+      for KeyValue(_, ch) in loopChannels do
+        if not(isNull ch.Instance) then
+          ch.Instance.Stop()
+          ch.Instance.Dispose()
+          ch.Instance <- null
+
+      for KeyValue(key, effect) in loops do
+        if fileOwnedLoops.Contains key then
+          effect.Dispose()
+
       sounds.Clear()
       musics.Clear()
+      loops.Clear()
+      loopChannels.Clear()
       fileOwned.Clear()
+      fileOwnedLoops.Clear()
 
   interface IAudio with
     member this.Play(key: string) : unit = this.playKey(key, Voice.center)
@@ -503,6 +588,61 @@ type AudioService(content: ContentManager) =
         fadeElapsed <- 0.0f
         fadeDuration <- seconds
         fadeStopOnComplete <- target <= 0.0f
+
+    member this.PlayLoop(channel: string, key: string) : unit =
+      this.playLoopKey(channel, key)
+
+    member this.StopLoop(channel: string) : unit =
+      match loopChannels.TryGetValue(channel) with
+      | true, ch -> this.stopLoopChannel ch
+      | false, _ -> ()
+
+    member this.StopAllLoops() : unit =
+      for KeyValue(_, ch) in loopChannels do
+        this.stopLoopChannel ch
+
+    member _.PauseLoop(channel: string) : unit =
+      if not disposed then
+        match loopChannels.TryGetValue(channel) with
+        | true, ch when not(isNull ch.Instance) && LoopChannel.pause &ch.State ->
+          ch.Instance.Pause()
+        | _ -> ()
+
+    member _.ResumeLoop(channel: string) : unit =
+      if not disposed then
+        match loopChannels.TryGetValue(channel) with
+        | true, ch when not(isNull ch.Instance) && LoopChannel.resume &ch.State ->
+          ch.Instance.Resume()
+        | _ -> ()
+
+    member this.SetLoopVolume(channel: string, volume: float32) : unit =
+      let ch = this.getOrCreateLoopChannel channel
+      let v = LoopChannel.setVolume(volume, &ch.State)
+
+      if not(isNull ch.Instance) && not disposed then
+        ch.Instance.Volume <- v
+
+    member this.FadeLoop
+      (channel: string, targetVolume: float32, seconds: float32)
+      : unit =
+      if seconds <= 0.0f && clamp01 targetVolume <= 0.0f then
+        match loopChannels.TryGetValue(channel) with
+        | true, ch -> this.stopLoopChannel ch
+        | false, _ -> ()
+      else
+        let ch = this.getOrCreateLoopChannel channel
+
+        match LoopChannel.startFade(targetVolume, seconds, &ch.State) with
+        | LoopFadeAction.NoChange -> ()
+        | LoopFadeAction.ApplyVolume v ->
+          if not(isNull ch.Instance) && not disposed then
+            ch.Instance.Volume <- v
+        | LoopFadeAction.StopNow -> this.stopLoopChannel ch
+
+    member _.LoopVolume(channel: string) : float32 =
+      match loopChannels.TryGetValue(channel) with
+      | true, ch -> ch.State.TargetVolume
+      | false, _ -> 1.0f
 
     member _.SetMasterVolume(volume: float32) : unit =
       // Master volume scales the whole mix (the portable rule): the sound

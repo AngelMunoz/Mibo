@@ -58,6 +58,8 @@ module MonoGameProgram =
     | Sound of key: string * Source
     /// <summary>A music track for the single music channel.</summary>
     | Music of key: string * Source
+    /// <summary>A looping sound for named looping channels (plays with <c>Audio.playLoop</c>).</summary>
+    | Loop of key: string * Source
 
   /// <summary>
   /// Configures the game's sound bank: every entry loads before user

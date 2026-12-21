@@ -19,6 +19,8 @@ module RaylibProgram =
     | Sound of key: string * path: string
     /// <summary>A music track for the single music channel.</summary>
     | Music of key: string * path: string
+    /// <summary>A looping stream for named looping channels (plays with <c>Audio.playLoop</c>).</summary>
+    | Loop of key: string * path: string
 
   /// <summary>
   /// Configures the game's sound bank: every entry loads before user
