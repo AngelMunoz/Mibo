@@ -107,6 +107,12 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
   let mutable agentControls: AgentHost.AgentHostControls voption = ValueNone
 
+  let stopAgent() =
+    failAgent "game_exited"
+    serverOpt |> ValueOption.iter(fun server -> server.Dispose())
+    serverOpt <- ValueNone
+    agentControls <- ValueNone
+
   let drainControls() =
     agentControls |> ValueOption.iter AgentHost.drainControls
 
@@ -151,7 +157,11 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.createWithScrollScale(
+              rawInput,
+              startup.Options.MaxPendingInputs,
+              120f
+            )
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput
@@ -478,16 +488,13 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
 
       reraise()
 
+  override _.OnExiting(sender, args) =
+    stopAgent()
+    base.OnExiting(sender, args)
+
   override _.Dispose(disposing) =
     if disposing then
-      failAgent "game_exited"
-
-      match serverOpt with
-      | ValueSome server -> server.Dispose()
-      | ValueNone -> ()
-
-      serverOpt <- ValueNone
-      agentControls <- ValueNone
+      stopAgent()
 
       overlayOpt |> ValueOption.iter(fun overlay -> overlay.Dispose())
       overlayOpt <- ValueNone

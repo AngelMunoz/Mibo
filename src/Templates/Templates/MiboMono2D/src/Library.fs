@@ -150,6 +150,9 @@ let create() : MonoGameProgram<Model, Msg> =
         Title = "Mibo MonoGame 2D Game"
   })
   |> Program.withInput
+#if DEBUG
+  |> Program.withAgent
+#endif
   |> Program.withSubscription(fun ctx _model ->
     InputMapper.subscribeStatic inputMap InputChanged ctx)
   |> Program.withTick Tick

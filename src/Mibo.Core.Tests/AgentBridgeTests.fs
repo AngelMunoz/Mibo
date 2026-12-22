@@ -909,4 +909,188 @@ let agentServerUseCaseTests =
         body
         "state_failed"
         "error response must report state_failed"
+
+    testCase
+      "POST /input accepts mouse_move_delta and advances synthetic position by relative deltas"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use overlay = InputOverlay.create(createEmptyInput(), 8)
+      let deltas = ResizeArray<MouseDelta>()
+      use _sub = overlay.MouseDelta.Subscribe(fun d -> deltas.Add d)
+
+      use server =
+        new AgentServer {
+          Options = options
+          Overlay = ValueSome overlay
+          HasState = false
+          Backend = "test-backend"
+          Runtime = "test-runtime"
+        }
+
+      server.StartListening()
+
+      let invalidStatus, _, _ =
+        request(
+          server.Port,
+          postJsonRequest(
+            server.Port,
+            "/input",
+            server.Token,
+            """{"type":"mouse_move_delta","dx":10}"""
+          )
+        )
+        |> splitResponse
+
+      Expect.equal
+        invalidStatus
+        "HTTP/1.1 400 Bad Request"
+        "missing dy must be rejected"
+
+      let acceptedStatus, _, _ =
+        request(
+          server.Port,
+          postJsonRequest(
+            server.Port,
+            "/input",
+            server.Token,
+            """[{"type":"mouse_move_delta","dx":15,"dy":-5},{"type":"mouse_move_delta","dx":-3,"dy":8}]"""
+          )
+        )
+        |> splitResponse
+
+      Expect.equal
+        acceptedStatus
+        "HTTP/1.1 202 Accepted"
+        "valid mouse_move_delta batch must be accepted"
+
+      overlay.Poll()
+      Expect.equal deltas.Count 2 "both relative moves must emit deltas"
+
+      Expect.equal
+        deltas[0].PositionDelta
+        (System.Numerics.Vector2(15f, -5f))
+        "first delta must match dx/dy"
+
+      Expect.equal
+        deltas[0].Position
+        (System.Numerics.Vector2(15f, -5f))
+        "first position must advance from zero"
+
+      Expect.equal
+        deltas[1].PositionDelta
+        (System.Numerics.Vector2(-3f, 8f))
+        "second delta must match dx/dy"
+
+      Expect.equal
+        deltas[1].Position
+        (System.Numerics.Vector2(12f, 3f))
+        "second position must accumulate relative deltas"
+
+    testCase
+      "InputOverlay.createWithScrollScale scales synthetic mouse_scroll and normalizes invalid scales"
+    <| fun _ ->
+      let scaledDeltas = ResizeArray<MouseDelta>()
+
+      use scaled =
+        InputOverlay.createWithScrollScale(createEmptyInput(), 4, 120f)
+
+      use _sub1 = scaled.MouseDelta.Subscribe(fun d -> scaledDeltas.Add d)
+
+      Expect.isTrue
+        (scaled.TryEnqueue [| InputOverlayOp.MouseScroll(0.5f, -1f) |])
+        "enqueue must succeed"
+
+      scaled.Poll()
+      Expect.equal scaledDeltas.Count 1 "scroll must emit one delta"
+
+      Expect.equal
+        scaledDeltas[0].ScrollDelta
+        -120f
+        "vertical scroll must scale by 120"
+
+      Expect.equal
+        scaledDeltas[0].ScrollDeltaV
+        (System.Numerics.Vector2(60f, -120f))
+        "scroll vector must scale both axes by 120"
+
+      let fallbackDeltas = ResizeArray<MouseDelta>()
+
+      use fallback =
+        InputOverlay.createWithScrollScale(createEmptyInput(), 4, 0f)
+
+      use _sub2 = fallback.MouseDelta.Subscribe(fun d -> fallbackDeltas.Add d)
+
+      Expect.isTrue
+        (fallback.TryEnqueue [| InputOverlayOp.MouseScroll(1f, 2f) |])
+        "enqueue must succeed"
+
+      fallback.Poll()
+
+      Expect.equal
+        fallbackDeltas[0].ScrollDelta
+        2f
+        "non-positive scale must fall back to 1"
+
+      let nanDeltas = ResizeArray<MouseDelta>()
+
+      use nanOverlay =
+        InputOverlay.createWithScrollScale(createEmptyInput(), 4, nanf)
+
+      use _sub3 = nanOverlay.MouseDelta.Subscribe(fun d -> nanDeltas.Add d)
+
+      Expect.isTrue
+        (nanOverlay.TryEnqueue [| InputOverlayOp.MouseScroll(0f, 3f) |])
+        "enqueue must succeed"
+
+      nanOverlay.Poll()
+      Expect.equal nanDeltas[0].ScrollDelta 3f "NaN scale must fall back to 1"
+
+      let hardwareMouse = Event<MouseDelta>()
+
+      let rawInput =
+        let keyboard = Event<KeyboardDelta>()
+        let touch = Event<TouchDelta>()
+        let gamepad = Event<GamepadDelta>()
+        let connection = Event<GamepadConnection>()
+        let gesture = Event<GestureDelta>()
+
+        {
+          new IInput with
+            member _.Poll() = ()
+            member _.SetMouseCapture _ = ()
+            member _.IsKeyDown _ = false
+            member _.IsMouseButtonDown _ = false
+            member _.IsGamepadButtonDown(_, _) = false
+            member _.KeyboardDelta = keyboard.Publish
+            member _.MouseDelta = hardwareMouse.Publish
+            member _.TouchDelta = touch.Publish
+            member _.GamepadDelta = gamepad.Publish
+            member _.GamepadConnection = connection.Publish
+            member _.GestureDelta = gesture.Publish
+        }
+
+      let forwarded = ResizeArray<MouseDelta>()
+      use hwOverlay = InputOverlay.createWithScrollScale(rawInput, 4, 120f)
+      use _sub4 = hwOverlay.MouseDelta.Subscribe(fun d -> forwarded.Add d)
+
+      hardwareMouse.Trigger {
+        Position = System.Numerics.Vector2.Zero
+        PositionDelta = System.Numerics.Vector2.Zero
+        Buttons = {
+          Pressed = Array.empty<MouseButtonCode>
+          Released = Array.empty<MouseButtonCode>
+        }
+        ScrollDelta = 120f
+        ScrollDeltaV = System.Numerics.Vector2(0f, 120f)
+      }
+
+      Expect.equal
+        forwarded[0].ScrollDelta
+        120f
+        "hardware scroll delta must pass through unchanged"
   ]

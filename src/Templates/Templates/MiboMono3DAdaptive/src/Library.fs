@@ -228,6 +228,9 @@ let create() : AdaptiveMonoGameProgram<Frame> =
     >> GameConfig.withTitle "Mibo MonoGame 3D Adaptive Game"
   )
   |> AdaptiveProgram.withInput
+#if DEBUG
+  |> AdaptiveProgram.withAgent
+#endif
   |> AdaptiveProgram.withRenderer(fun () ->
     Renderer3D.create (ForwardPipeline()) view)
   |> AdaptiveMonoGameProgram.ofProgram

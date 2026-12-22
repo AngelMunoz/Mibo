@@ -13,6 +13,7 @@ type internal InputOverlayOp =
   | KeyUp of key: KeyCode
   | KeyTap of key: KeyCode
   | MouseMove of x: float32 * y: float32
+  | MouseMoveDelta of dx: float32 * dy: float32
   | MouseDown of button: MouseButtonCode
   | MouseUp of button: MouseButtonCode
   | MouseClick of
@@ -35,6 +36,7 @@ type internal InputOverlay =
 type InputOverlayState = {
   Inner: IInput
   Capacity: int
+  ScrollScale: float32
   ZeroAnalog: GamepadAnalog
   KeyboardDelta: Event<KeyboardDelta>
   MouseDelta: Event<MouseDelta>
@@ -89,8 +91,9 @@ module InputOverlay =
       ScrollDeltaV = Vector2.Zero
     }
 
-  let moveMouseTo(state: InputOverlayState, position: Vector2) =
-    let positionDelta = position - state.MousePosition
+  let triggerMouseMove
+    (state: InputOverlayState, position: Vector2, positionDelta: Vector2)
+    =
     state.MousePosition <- position
 
     state.MouseDelta.Trigger {
@@ -104,9 +107,18 @@ module InputOverlay =
       ScrollDeltaV = Vector2.Zero
     }
 
+  let inline moveMouseTo(state: InputOverlayState, position: Vector2) =
+    triggerMouseMove(state, position, position - state.MousePosition)
+
+  let inline moveMouseBy(state: InputOverlayState, delta: Vector2) =
+    triggerMouseMove(state, state.MousePosition + delta, delta)
+
   let triggerMouseScroll
     (state: InputOverlayState, deltaX: float32, deltaY: float32)
     =
+    let scaledX = deltaX * state.ScrollScale
+    let scaledY = deltaY * state.ScrollScale
+
     state.MouseDelta.Trigger {
       Position = state.MousePosition
       PositionDelta = Vector2.Zero
@@ -114,8 +126,8 @@ module InputOverlay =
         Pressed = Array.empty<MouseButtonCode>
         Released = Array.empty<MouseButtonCode>
       }
-      ScrollDelta = deltaY
-      ScrollDeltaV = Vector2(deltaX, deltaY)
+      ScrollDelta = scaledY
+      ScrollDeltaV = Vector2(scaledX, scaledY)
     }
 
   let triggerGamepad(state: InputOverlayState, change: GamepadChange) =
@@ -319,6 +331,7 @@ module InputOverlay =
     | KeyUp key -> keyUp(state, key)
     | KeyTap key -> keyTap(state, key)
     | MouseMove(x, y) -> moveMouseTo(state, Vector2(x, y))
+    | MouseMoveDelta(dx, dy) -> moveMouseBy(state, Vector2(dx, dy))
     | MouseDown button -> mouseDown(state, button)
     | MouseUp button -> mouseUp(state, button)
     | MouseClick(button, clickX, clickY) ->
@@ -420,8 +433,16 @@ module InputOverlay =
   let setMouseCapture(state: InputOverlayState, capture: MouseCapture) =
     state.Inner.SetMouseCapture capture
 
-  let create(inner: IInput, maxPending: int) : InputOverlay =
+  let createWithScrollScale
+    (inner: IInput, maxPending: int, scrollScale: float32)
+    : InputOverlay =
     let capacity = max 1 maxPending
+
+    let normalizedScrollScale =
+      if Single.IsFinite scrollScale && scrollScale > 0f then
+        scrollScale
+      else
+        1f
 
     let zero = {
       LeftThumbstick = Vector2.Zero
@@ -433,6 +454,7 @@ module InputOverlay =
     let state: InputOverlayState = {
       Inner = inner
       Capacity = capacity
+      ScrollScale = normalizedScrollScale
       ZeroAnalog = zero
       KeyboardDelta = Event<KeyboardDelta>()
       MouseDelta = Event<MouseDelta>()
@@ -505,3 +527,6 @@ module InputOverlay =
 
         member _.Dispose() = dispose state
     }
+
+  let create(inner: IInput, maxPending: int) : InputOverlay =
+    createWithScrollScale(inner, maxPending, 1f)

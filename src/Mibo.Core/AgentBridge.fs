@@ -2056,6 +2056,15 @@ module AgentInput =
     return make x y
   }
 
+  let parseMouseMoveDeltaOp
+    (properties: Dictionary<string, JsonElement>)
+    : Result<InputOverlayOp, AgentInputError> = AgentResult.agentResult {
+    do! validateFields(properties, [ "type"; "dx"; "dy" ])
+    let! dx = requiredCoordinate(properties, "dx")
+    let! dy = requiredCoordinate(properties, "dy")
+    return InputOverlayOp.MouseMoveDelta(dx, dy)
+  }
+
   let parseGamepadButtonOp
     (
       properties: Dictionary<string, JsonElement>,
@@ -2172,6 +2181,7 @@ module AgentInput =
             properties,
             fun x y -> InputOverlayOp.MouseMove(x, y)
           )
+        | "mouse_move_delta" -> parseMouseMoveDeltaOp properties
         | "mouse_down" -> parseButtonOp(properties, InputOverlayOp.MouseDown)
         | "mouse_up" -> parseButtonOp(properties, InputOverlayOp.MouseUp)
         | "mouse_click" -> parseMouseClickOp properties
@@ -2479,9 +2489,10 @@ Set H="Authorization: Bearer <token>" and P=<port>.
 
 - key_down, key_up, key_tap: {"type":"key_down","key":"<KeyCode>"}
 - mouse_move: {"type":"mouse_move","x":400,"y":300}
+- mouse_move_delta: {"type":"mouse_move_delta","dx":20,"dy":-10}
 - mouse_down, mouse_up: {"type":"mouse_down","button":"<MouseButtonCode>"}
 - mouse_click: {"type":"mouse_click","button":"<MouseButtonCode>","x":400,"y":300}
-- mouse_scroll: {"type":"mouse_scroll","x":0,"y":1}
+- mouse_scroll: {"type":"mouse_scroll","x":0,"y":1} (normalized wheel notches across backends)
 - gamepad_down, gamepad_up: {"type":"gamepad_down","slot":0,"button":"<GamepadButtonCode>"}
 - gamepad_axis: {"type":"gamepad_axis","slot":0,"leftX":0,"leftY":0,"rightX":0,"rightY":0,"leftTrigger":0,"rightTrigger":0}
 - release_all: {"type":"release_all"}
@@ -2513,8 +2524,9 @@ Y=FaceUp.
   except GET /llms.txt.
 - JSON routes need Content-Type: application/json. Request bodies are capped at 65536 bytes.
 - Step frames: 1..600, default 1. Step dt: finite, 0 < dt <= 1.0 seconds, default 1/60.
-- Coordinates must be finite and within -1000000..1000000. Gamepad sticks range -1..1;
-  triggers range 0..1. Mouse scroll uses x and y deltas.
+- Coordinates and mouse deltas must be finite and within -1000000..1000000. Gamepad sticks range -1..1;
+  triggers range 0..1. Mouse scroll uses normalized wheel notch units (1 per notch on every backend;
+  MonoGame scales synthetic scroll deltas to 120 per notch internally).
 - A step is N host-frame advances with a constant dt. One host frame can run zero, one,
   or many fixed simulation updates. It is not a promise of N fixed simulation updates.
   The fixed-step accumulator can survive between calls.
@@ -3249,6 +3261,13 @@ module AgentServer =
         conn.ReadCts.Dispose()
       with :? ObjectDisposedException ->
         ()
+
+      try
+        conn.Client.Client.Shutdown(SocketShutdown.Send)
+      with
+      | :? ObjectDisposedException
+      | :? IOException
+      | :? SocketException -> ()
 
       try
         conn.Client.Close()

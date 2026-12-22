@@ -95,6 +95,7 @@ Keyboard, mouse, and gamepad input merge with hardware input. A held query retur
 {"type":"key_up","key":"Right"}
 {"type":"key_tap","key":"Space"}
 {"type":"mouse_move","x":400,"y":300}
+{"type":"mouse_move_delta","dx":20,"dy":-10}
 {"type":"mouse_down","button":"left"}
 {"type":"mouse_up","button":"left"}
 {"type":"mouse_click","button":"left","x":400,"y":300}
@@ -106,6 +107,8 @@ Keyboard, mouse, and gamepad input merge with hardware input. A held query retur
 ```
 
 A key tap or mouse click schedules its release for the next input poll. A later explicit hold cancels that release. A batch is validated before it enters the queue. Invalid input returns 400 and a full queue returns 429.
+
+`mouse_move_delta` advances the synthetic mouse position by `(dx, dy)` and emits that delta directly, avoiding cumulative coordinate tracking in 3D camera tests. `mouse_scroll` uses normalized wheel notch units (`1` per notch on both Raylib and MonoGame; MonoGame scales synthetic scroll deltas to `120` per notch internally, while hardware `IInput` scroll deltas remain unchanged).
 
 Names ignore case. The valid key names are the `KeyCode` case names, digit aliases `0..9`, and `Esc`. Mouse names are the `MouseButtonCode` case names. Gamepad names are the `GamepadButtonCode` case names plus `A`, `B`, `X`, and `Y`.
 
