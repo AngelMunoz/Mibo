@@ -34,6 +34,8 @@ type internal InputOverlayOp =
   | KeyTap of key: KeyCode
   /// <summary>Moves the synthetic mouse position and emits a move delta.</summary>
   | MouseMove of x: float32 * y: float32
+  /// <summary>Moves the synthetic mouse position by a relative delta and emits that delta.</summary>
+  | MouseMoveDelta of dx: float32 * dy: float32
   /// <summary>
   /// Holds a mouse button. A later hold for the same button cancels its pending
   /// click release.
@@ -58,6 +60,9 @@ type internal InputOverlayOp =
     clickX: float32 voption *
     clickY: float32 voption
   /// <summary>Emits a scroll delta at the current synthetic mouse position.</summary>
+  /// <remarks>
+  /// Hosts may scale synthetic notch units to match backend hardware scroll units.
+  /// </remarks>
   | MouseScroll of deltaX: float32 * deltaY: float32
   /// <summary>
   /// Holds a gamepad button in slot 0..3. Other slots are ignored.
@@ -128,9 +133,22 @@ type internal InputOverlay =
 
 /// <summary>Provides a bounded synthetic overlay over an input source.</summary>
 module internal InputOverlay =
-  /// <summary>Creates an overlay over an input source.</summary>
+  /// <summary>Creates an overlay over an input source with a scroll scale of <c>1.0f</c>.</summary>
   /// <param name="inner">The input source to wrap.</param>
   /// <param name="maxPending">
   /// Maximum pending operation count. Values less than or equal to zero become 1.
   /// </param>
   val create: inner: IInput * maxPending: int -> InputOverlay
+
+  /// <summary>Creates an overlay over an input source with a backend scroll multiplier.</summary>
+  /// <param name="inner">The input source to wrap.</param>
+  /// <param name="maxPending">
+  /// Maximum pending operation count. Values less than or equal to zero become 1.
+  /// </param>
+  /// <param name="scrollScale">
+  /// Multiplier applied to synthetic <c>MouseScroll</c> deltas (for example,
+  /// <c>120.0f</c> on MonoGame so one synthetic notch matches hardware units).
+  /// Non-finite values or values less than or equal to zero become <c>1.0f</c>.
+  /// </param>
+  val createWithScrollScale:
+    inner: IInput * maxPending: int * scrollScale: float32 -> InputOverlay

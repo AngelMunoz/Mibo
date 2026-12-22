@@ -183,6 +183,9 @@ let main _ =
       >> GameConfig.withTitle "Mibo Raylib 2D Adaptive Game"
     )
     |> AdaptiveProgram.withInput
+#if DEBUG
+    |> AdaptiveProgram.withAgent
+#endif
     |> AdaptiveProgram.withRenderer(fun () -> Renderer2D.create view)
 
   let game = new AdaptiveRaylibGame<Frame>(program)

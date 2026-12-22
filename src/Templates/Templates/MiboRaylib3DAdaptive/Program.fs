@@ -218,6 +218,9 @@ let main _ =
       >> GameConfig.withTitle "Mibo Raylib 3D Adaptive Game"
     )
     |> AdaptiveProgram.withInput
+#if DEBUG
+    |> AdaptiveProgram.withAgent
+#endif
     |> AdaptiveProgram.withRenderer(fun () ->
       Renderer3D.create (ForwardPbrPipeline()) view)
 

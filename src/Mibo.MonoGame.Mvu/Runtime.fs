@@ -162,7 +162,11 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
         match startupOpt with
         | ValueSome startup ->
           let overlay =
-            InputOverlay.create(rawInput, startup.Options.MaxPendingInputs)
+            InputOverlay.createWithScrollScale(
+              rawInput,
+              startup.Options.MaxPendingInputs,
+              120f
+            )
 
           overlayOpt <- ValueSome overlay
           overlay :> IInput

@@ -183,6 +183,9 @@ let create() : AdaptiveMonoGameProgram<Frame> =
     >> GameConfig.withTitle "Mibo MonoGame 2D Adaptive Game"
   )
   |> AdaptiveProgram.withInput
+#if DEBUG
+  |> AdaptiveProgram.withAgent
+#endif
   |> AdaptiveProgram.withRenderer(fun () -> Renderer2D.create view)
   |> AdaptiveMonoGameProgram.ofProgram
   |> AdaptiveMonoGameProgram.withConfig(fun (game, _deviceManager) ->
