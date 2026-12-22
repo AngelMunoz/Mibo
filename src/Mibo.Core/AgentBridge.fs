@@ -3263,6 +3263,13 @@ module AgentServer =
         ()
 
       try
+        conn.Client.Client.Shutdown(SocketShutdown.Send)
+      with
+      | :? ObjectDisposedException
+      | :? IOException
+      | :? SocketException -> ()
+
+      try
         conn.Client.Close()
       with
       | :? ObjectDisposedException
