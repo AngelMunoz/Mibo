@@ -178,6 +178,7 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
             {
               Options = startup.Options
               Overlay = overlayOpt
+              HasState = program.AgentState.IsSome
               Backend = "monogame"
               Runtime = "adaptive"
             }
@@ -425,19 +426,23 @@ type AdaptiveMonoGameGame<'Frame>(mgProgram: AdaptiveMonoGameProgram<'Frame>) as
           |> ValueOption.iter(fun path ->
             this.CaptureToPath(screenshotTargetOpt, path))
 
-        (match serverOpt with
-         | ValueSome server ->
-           server.UpdateStats(
-             {
-               Frame = frameCount
-               TotalTime = runner.GameTime.TotalTime
-               Paused = paused
-               Width = ctx.WindowWidth
-               Height = ctx.WindowHeight
-               Profiler = AgentHost.profilerSnapshot profilerOpt
-             }
-           )
-         | ValueNone -> ())
+        serverOpt
+        |> ValueOption.iter(fun server ->
+          server.UpdateStats {
+            Frame = frameCount
+            TotalTime = runner.GameTime.TotalTime
+            Paused = paused
+            Width = ctx.WindowWidth
+            Height = ctx.WindowHeight
+            Profiler = AgentHost.profilerSnapshot profilerOpt
+          }
+
+          AgentHost.fulfillState {
+            Server = server
+            Serialize = program.AgentState
+            State = runner.Frame
+            Frame = frameCount
+          })
 
         match activeStep, serverOpt with
         | ValueSome request, ValueSome server ->

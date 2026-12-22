@@ -67,4 +67,6 @@ type Program<'Model, 'Msg> = {
   Profiler: FrameProfiler voption
   /// <summary>Optional localhost agent bridge. Set via <see cref="M:Mibo.Elmish.Program.withAgent"/>.</summary>
   Agent: AgentConfig voption
+  /// <summary>Optional serializer for <c>GET /state</c>. Set via <see cref="M:Mibo.Elmish.Program.withAgentState"/>.</summary>
+  AgentState: ('Model -> string) voption
 }

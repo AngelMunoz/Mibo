@@ -112,14 +112,13 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
       match startupOpt with
       | ValueSome startup ->
         let server =
-          new AgentServer(
-            {
-              Options = startup.Options
-              Overlay = overlayOpt
-              Backend = "raylib"
-              Runtime = "adaptive"
-            }
-          )
+          new AgentServer {
+            Options = startup.Options
+            Overlay = overlayOpt
+            HasState = program.AgentState.IsSome
+            Backend = "raylib"
+            Runtime = "adaptive"
+          }
 
         serverOpt <- ValueSome server
         server.StartListening()
@@ -294,19 +293,23 @@ type AdaptiveRaylibGame<'Frame>(program: AdaptiveProgram<'Frame>) =
 
             Raylib.EndDrawing()
 
-            (match serverOpt with
-             | ValueSome server ->
-               server.UpdateStats(
-                 {
-                   Frame = frameCount
-                   TotalTime = runner.GameTime.TotalTime
-                   Paused = paused
-                   Width = ctx.WindowWidth
-                   Height = ctx.WindowHeight
-                   Profiler = AgentHost.profilerSnapshot profilerOpt
-                 }
-               )
-             | ValueNone -> ())
+            serverOpt
+            |> ValueOption.iter(fun server ->
+              server.UpdateStats {
+                Frame = frameCount
+                TotalTime = runner.GameTime.TotalTime
+                Paused = paused
+                Width = ctx.WindowWidth
+                Height = ctx.WindowHeight
+                Profiler = AgentHost.profilerSnapshot profilerOpt
+              }
+
+              AgentHost.fulfillState {
+                Server = server
+                Serialize = program.AgentState
+                State = runner.Frame
+                Frame = frameCount
+              })
 
             match activeStep, serverOpt with
             | ValueSome request, ValueSome server ->

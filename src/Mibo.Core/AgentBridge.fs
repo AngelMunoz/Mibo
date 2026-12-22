@@ -352,6 +352,7 @@ type internal AgentFailure =
   | StepInProgress
   | StepFailed of message: string
   | ScreenshotFailed of message: string
+  | StateFailed of message: string
 
 module internal AgentFailure =
   let message(failure: AgentFailure) =
@@ -361,6 +362,7 @@ module internal AgentFailure =
     | AgentFailure.StepInProgress -> "step_in_progress"
     | AgentFailure.StepFailed message -> message
     | AgentFailure.ScreenshotFailed message -> message
+    | AgentFailure.StateFailed message -> message
 
   let stepEventCode(failure: AgentFailure) =
     match failure with
@@ -368,7 +370,8 @@ module internal AgentFailure =
     | AgentFailure.GameExited -> "shutting_down"
     | AgentFailure.StepInProgress -> "step_in_progress"
     | AgentFailure.StepFailed _
-    | AgentFailure.ScreenshotFailed _ -> "step_failed"
+    | AgentFailure.ScreenshotFailed _
+    | AgentFailure.StateFailed _ -> "step_failed"
 
 type internal AgentStepReply =
   | StepOk of AgentStepResult
@@ -424,6 +427,13 @@ type internal ScreenshotWaiter(id: int64, path: string voption, isAsync: bool) =
   member _.TryComplete() = Interlocked.Exchange(&claimed, 1) = 0
   member _.IsCompleted = Volatile.Read(&claimed) <> 0
   member _.Completion = completion
+
+[<Struct>]
+type internal StateSnapshot = { Bytes: byte[]; Frame: int64 }
+
+type internal StateReply =
+  | StateOk of StateSnapshot
+  | StateError of AgentFailure
 
 // ---------------------------------------------------------------------------
 // Compile-time helpers
@@ -2231,6 +2241,7 @@ type internal DriverLease(token: string, expiresAt: int64) =
 type AgentServerArgs = {
   Options: AgentOptions
   Overlay: InputOverlay voption
+  HasState: bool
   Backend: string
   Runtime: string
 }
@@ -2279,6 +2290,10 @@ type internal IAgentServer =
   abstract FailScreenshots:
     batch: ResizeArray<ScreenshotWaiter> * message: string -> unit
 
+  abstract HasPendingState: bool
+  abstract CompleteState: body: string * frame: int64 -> unit
+  abstract FailState: message: string -> unit
+
   abstract CompleteStep: completion: AgentStepCompletion -> unit
   abstract FailStep: request: StepRequest * message: string -> unit
   abstract PublishCrashAndFlush: message: string -> unit
@@ -2287,6 +2302,7 @@ type internal IAgentServer =
 type internal AgentServerState = {
   Options: AgentOptions
   Overlay: InputOverlay voption
+  HasState: bool
   Listener: TcpListener
   BoundPort: int
   Token: string
@@ -2298,6 +2314,8 @@ type internal AgentServerState = {
   mutable DriverLease: DriverLease
   ControlQueue: ConcurrentQueue<AgentControlMsg>
   ShotWaiters: ConcurrentQueue<ScreenshotWaiter>
+  PendingStateLock: obj
+  mutable PendingState: TaskCompletionSource<StateReply> voption
   mutable PendingControl: int
   mutable ActiveShotWaiters: int
   mutable StepInFlight: int
@@ -2449,6 +2467,7 @@ Set H="Authorization: Bearer <token>" and P=<port>.
 
 - GET    /llms.txt                              (this static file; no token)
 - GET    /stats                                 (frame, totalTimeMs, paused, width, height, stepInFlight, profiler)
+- GET    /state                                 (serialized game state; text/plain; X-Mibo-Frame; 409 state_disabled if unset)
 - GET    /events                                (SSE: step, screenshot, crash)
 - GET    /screenshot[?path=<rel.png>&async=1]   (path is confined to the host screenshot root)
 - POST   /input                                 (202; JSON; 409 input_disabled or driver_locked; 429 queue_full)
@@ -2714,6 +2733,17 @@ module AgentServer =
 
       AgentFailure.ScreenshotFailed "The screenshot request failed."
 
+  let stateFailure(state: AgentServerState, message: string) : AgentFailure =
+    classifyFailure message
+    |> Option.defaultWith(fun () ->
+      log(
+        state,
+        AgentLogLevel.Warning,
+        $"[Mibo.Agent] State request failed: {message}"
+      )
+
+      AgentFailure.StateFailed "The state request failed.")
+
   let completeStep(state: AgentServerState, completion: AgentStepCompletion) =
     let request = completion.Request
 
@@ -2778,6 +2808,34 @@ module AgentServer =
           Interlocked.Decrement(&state.ActiveShotWaiters) |> ignore
 
           waiter.Completion.TrySetResult(ScreenshotError failure) |> ignore
+
+  let takePendingState(state: AgentServerState) =
+    lock state.PendingStateLock (fun () ->
+      let current = state.PendingState
+      state.PendingState <- ValueNone
+      current)
+
+  let failState(state: AgentServerState, message: string) =
+    takePendingState state
+    |> ValueOption.iter(fun pending ->
+      let failure = stateFailure(state, message)
+      pending.TrySetResult(StateError failure) |> ignore)
+
+  let serializeReply(state: AgentServerState, body: string, frame: int64) =
+    body
+    |> Option.ofObj
+    |> Option.map(fun text ->
+      StateOk {
+        Bytes = Encoding.UTF8.GetBytes text
+        Frame = frame
+      })
+    |> Option.defaultWith(fun () ->
+      StateError(stateFailure(state, "State serializer returned null.")))
+
+  let completeState(state: AgentServerState, body: string, frame: int64) =
+    takePendingState state
+    |> ValueOption.iter(fun pending ->
+      pending.TrySetResult(serializeReply(state, body, frame)) |> ignore)
 
   let screenshotEventArgs
     (waiter: ScreenshotWaiter, batch: AgentScreenshotBatch, path: string voption) : ScreenshotEventArgs = {
@@ -3371,6 +3429,7 @@ module AgentServer =
     match path with
     | "/llms.txt"
     | "/stats"
+    | "/state"
     | "/screenshot"
     | "/events" -> ValueSome [| "GET" |]
     | "/input"
@@ -3466,6 +3525,21 @@ module AgentServer =
       Some waiter
     else
       None
+
+  let getOrCreatePendingState
+    (state: AgentServerState)
+    : TaskCompletionSource<StateReply> =
+    lock state.PendingStateLock (fun () ->
+      match state.PendingState with
+      | ValueSome existing -> existing
+      | ValueNone ->
+        let created =
+          TaskCompletionSource<StateReply>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+          )
+
+        state.PendingState <- ValueSome created
+        created)
 
   let parseScreenshotQuery
     (state: AgentServerState, query: Dictionary<string, string>)
@@ -3616,6 +3690,84 @@ module AgentServer =
     with
     | :? TimeoutException -> return ValueNone
     | :? OperationCanceledException -> return ValueNone
+  }
+
+  let stateFailureError(failure: AgentFailure) =
+    match failure with
+    | AgentFailure.ShuttingDown
+    | AgentFailure.GameExited ->
+      AgentHttp.error(
+        503,
+        "shutting_down",
+        "The game stopped before the state request completed."
+      )
+    | AgentFailure.StepInProgress
+    | AgentFailure.StepFailed _
+    | AgentFailure.ScreenshotFailed _
+    | AgentFailure.StateFailed _ ->
+      AgentHttp.error(500, "state_failed", AgentFailure.message failure)
+
+  let handleSyncState
+    (conn: ConnectionState, pending: TaskCompletionSource<StateReply>)
+    : Task = task {
+    let state = conn.Server
+
+    match!
+      awaitReply(
+        pending.Task,
+        TimeSpan.FromSeconds 60.0,
+        state.ShutdownCts.Token
+      )
+    with
+    | ValueNone ->
+      if not state.ShutdownCts.IsCancellationRequested then
+        do!
+          sendError(
+            conn,
+            AgentHttp.error(
+              503,
+              "request_timeout",
+              "The state request timed out."
+            )
+          )
+    | ValueSome(StateError failure) ->
+      do! sendError(conn, stateFailureError failure)
+    | ValueSome(StateOk snapshot) ->
+      do!
+        writeBytes(
+          conn,
+          {
+            Status = 200
+            ContentType = "text/plain; charset=utf-8"
+            Extra = List.singleton("X-Mibo-Frame", string snapshot.Frame)
+            Body = snapshot.Bytes
+          }
+        )
+  }
+
+  let handleState(ctx: RequestContext) : Task = task {
+    let conn = ctx.Connection
+    let state = conn.Server
+
+    if Volatile.Read(&state.QuitRequested) <> 0 then
+      do!
+        sendError(
+          conn,
+          AgentHttp.error(503, "shutting_down", "The game is quitting.")
+        )
+    elif not state.HasState then
+      do!
+        sendError(
+          conn,
+          AgentHttp.error(
+            409,
+            "state_disabled",
+            "State serialization is disabled. Register a serializer with withAgentState."
+          )
+        )
+    else
+      let pending = getOrCreatePendingState state
+      do! handleSyncState(conn, pending)
   }
 
   let screenshotFailureError(failure: AgentFailure) =
@@ -4133,6 +4285,7 @@ module AgentServer =
     match ctx.Request.Method, ctx.Request.Path with
     | "GET", "/llms.txt" -> handleLlmsTxt ctx
     | "GET", "/stats" -> handleStats ctx
+    | "GET", "/state" -> handleState ctx
     | "GET", "/screenshot" -> handleScreenshot ctx
     | "GET", "/events" -> handleEvents ctx
     | "POST", "/input" -> handleInput ctx
@@ -4469,6 +4622,9 @@ module AgentServer =
 
     count
 
+  let hasPendingState(state: AgentServerState) =
+    lock state.PendingStateLock (fun () -> state.PendingState.IsSome)
+
   let failPendingWork(state: AgentServerState) =
     let pendingShots = ResizeArray<ScreenshotWaiter>()
     let mutable waiter = Unchecked.defaultof<ScreenshotWaiter>
@@ -4478,6 +4634,7 @@ module AgentServer =
         pendingShots.Add waiter
 
     failScreenshots(state, pendingShots, "shutting_down")
+    failState(state, "shutting_down")
     let active = Volatile.Read(&state.ActiveStep)
 
     if not(isNull active) then
@@ -4606,6 +4763,7 @@ module AgentServer =
     {
       Options = options
       Overlay = overlay
+      HasState = args.HasState
       Listener = listener
       BoundPort = boundPort
       Token = token
@@ -4617,6 +4775,8 @@ module AgentServer =
       DriverLease = Unchecked.defaultof<DriverLease>
       ControlQueue = ConcurrentQueue<AgentControlMsg>()
       ShotWaiters = ConcurrentQueue<ScreenshotWaiter>()
+      PendingStateLock = obj()
+      PendingState = ValueNone
       PendingControl = 0
       ActiveShotWaiters = 0
       StepInFlight = 0
@@ -4667,6 +4827,12 @@ module AgentServer =
         member _.FailScreenshots(batch, message) =
           failScreenshots(state, batch, message)
 
+        member _.HasPendingState = hasPendingState state
+
+        member _.CompleteState(body, frame) = completeState(state, body, frame)
+
+        member _.FailState message = failState(state, message)
+
         member _.CompleteStep completion = completeStep(state, completion)
 
         member _.FailStep(request, message) = failStep(state, request, message)
@@ -4701,6 +4867,13 @@ type internal AgentServer(args: AgentServerArgs) =
     (batch: ResizeArray<ScreenshotWaiter>, message: string)
     =
     service.FailScreenshots(batch, message)
+
+  member _.HasPendingState = service.HasPendingState
+
+  member _.CompleteState(body: string, frame: int64) =
+    service.CompleteState(body, frame)
+
+  member _.FailState(message: string) = service.FailState message
 
   member _.CompleteStep(completion: AgentStepCompletion) =
     service.CompleteStep completion
@@ -4758,6 +4931,25 @@ module internal AgentHost =
         server.FailScreenshots(args.ShotBatch, args.Message)
         args.ShotBatch.Clear()
     | ValueNone -> ()
+
+  [<Struct>]
+  type StatePublishArgs<'T> = {
+    Server: AgentServer
+    Serialize: ('T -> string) voption
+    State: 'T
+    Frame: int64
+  }
+
+  let trySerializeState(args: StatePublishArgs<'T>, serialize: 'T -> string) =
+    try
+      args.Server.CompleteState(serialize args.State, args.Frame)
+    with ex ->
+      args.Server.FailState(string ex)
+
+  let fulfillState(args: StatePublishArgs<'T>) =
+    if args.Server.HasPendingState then
+      args.Serialize
+      |> ValueOption.iter(fun serialize -> trySerializeState(args, serialize))
 
   let drainControls(controls: AgentHostControls) =
     let mutable keepDraining = true

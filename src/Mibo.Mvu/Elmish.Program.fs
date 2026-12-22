@@ -56,6 +56,7 @@ module Program =
     ServiceRegistrations = []
     Profiler = ValueNone
     Agent = ValueNone
+    AgentState = ValueNone
   }
 
   /// <summary>
@@ -100,6 +101,7 @@ module Program =
     ServiceRegistrations = []
     Profiler = ValueNone
     Agent = ValueNone
+    AgentState = ValueNone
   }
 
   /// <summary>
@@ -216,6 +218,14 @@ module Program =
             Options = options
             RequireFlag = false
           }
+  }
+
+  let withAgentState
+    (serialize: 'Model -> string)
+    (program: Program<'Model, 'Msg>)
+    : Program<'Model, 'Msg> = {
+    program with
+        AgentState = ValueSome serialize
   }
 
   /// <summary>

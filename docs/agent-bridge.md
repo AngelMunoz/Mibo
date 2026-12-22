@@ -69,6 +69,7 @@ Every request except `GET /llms.txt` needs `Authorization: Bearer <token>` or `X
 | --- | --- |
 | `GET /llms.txt` | Static plain-text API guide. Needs no token and contains no token, statistics, or host state. |
 | `GET /stats` | JSON with `frame`, `totalTimeMs`, `paused`, `width`, `height`, `stepInFlight`, and `profiler`. |
+| `GET /state` | `text/plain; charset=utf-8` body from the caller-supplied `withAgentState` serializer, with `X-Mibo-Frame`. Returns 409 `state_disabled` when no serializer is registered. |
 | `GET /screenshot` | `image/png` bytes. Add `?path=frame.png` to save under the screenshot root and get JSON. |
 | `GET /events` | Server-sent events: `step`, `screenshot`, and `crash`. |
 | `POST /input` | JSON input object or array. Returns 202 after queueing. |
@@ -107,6 +108,23 @@ Keyboard, mouse, and gamepad input merge with hardware input. A held query retur
 A key tap or mouse click schedules its release for the next input poll. A later explicit hold cancels that release. A batch is validated before it enters the queue. Invalid input returns 400 and a full queue returns 429.
 
 Names ignore case. The valid key names are the `KeyCode` case names, digit aliases `0..9`, and `Esc`. Mouse names are the `MouseButtonCode` case names. Gamepad names are the `GamepadButtonCode` case names plus `A`, `B`, `X`, and `Y`.
+
+## State inspection
+
+Register a caller-supplied serializer with `Program.withAgentState` (MVU, `'Model -> string`) or `AdaptiveProgram.withAgentState` (Adaptive, `'Frame -> string`). Mibo does not bundle a serializer (for example, for F# discriminated unions). Pass any function that returns plain text or JSON (for example using `FSharp.SystemTextJson`, `Thoth.Json`, `Utf8JsonWriter`, or string interpolation).
+
+```fsharp
+let program =
+  Program.mkProgram init update
+#if DEBUG
+  |> Program.withAgent
+  |> Program.withAgentState(fun model -> $"hp={model.Hp} wave={model.Wave}")
+#endif
+```
+
+Call order relative to `withAgent` or `withAgentOptions` does not matter. The host calls the serializer on the game thread only while a `GET /state` request is waiting. Frames with no waiting `GET /state` request do not run the serializer. All concurrent waiting requests share one snapshot per frame. The response uses `text/plain; charset=utf-8` and includes `X-Mibo-Frame`.
+
+If no serializer is registered, `GET /state` returns 409 `state_disabled`. If the serializer throws, the host logs the error, returns 500 `state_failed` to the waiting requests, and keeps the game running.
 
 ## Screenshots
 
