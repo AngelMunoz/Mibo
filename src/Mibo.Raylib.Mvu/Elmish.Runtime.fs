@@ -101,14 +101,13 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
       match startupOpt with
       | ValueSome startup ->
         let server =
-          new AgentServer(
-            {
-              Options = startup.Options
-              Overlay = overlayOpt
-              Backend = "raylib"
-              Runtime = "mvu"
-            }
-          )
+          new AgentServer {
+            Options = startup.Options
+            Overlay = overlayOpt
+            HasState = program.AgentState.IsSome
+            Backend = "raylib"
+            Runtime = "mvu"
+          }
 
         serverOpt <- ValueSome server
         server.StartListening()
@@ -234,9 +233,9 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
             | ValueNone when not paused -> runOneStep(dt, true)
             | ValueNone -> ()
 
-            (match profilerOpt with
-             | ValueSome profiler -> profiler.EndUpdate()
-             | ValueNone -> ())
+            match profilerOpt with
+            | ValueSome profiler -> profiler.EndUpdate()
+            | ValueNone -> ()
 
             let drawTotal =
               if agentClock then
@@ -252,16 +251,16 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
             Raylib.BeginDrawing()
             Raylib.ClearBackground(Color.Black)
 
-            (match profilerOpt with
-             | ValueSome profiler -> profiler.BeginDraw()
-             | ValueNone -> ())
+            match profilerOpt with
+            | ValueSome profiler -> profiler.BeginDraw()
+            | ValueNone -> ()
 
             for i = 0 to renderers.Count - 1 do
               renderers[i].Draw(ctx, loop.Model, drawTime)
 
-            (match profilerOpt with
-             | ValueSome profiler -> profiler.EndDraw()
-             | ValueNone -> ())
+            match profilerOpt with
+            | ValueSome profiler -> profiler.EndDraw()
+            | ValueNone -> ()
 
             let profilerPath =
               match profilerOpt with
@@ -279,15 +278,13 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
                   |> ValueOption.iter(fun path ->
                     AgentHost.writePngFile(path, png.Bytes))
 
-                  server.CompleteScreenshots(
-                    {
-                      Waiters = shotBatch
-                      Png = png.Bytes
-                      Width = png.Width
-                      Height = png.Height
-                      Frame = frameCount
-                    }
-                  )
+                  server.CompleteScreenshots {
+                    Waiters = shotBatch
+                    Png = png.Bytes
+                    Width = png.Width
+                    Height = png.Height
+                    Frame = frameCount
+                  }
 
                   shotBatch.Clear()
                 | Error error ->
@@ -306,19 +303,23 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
 
             Raylib.EndDrawing()
 
-            (match serverOpt with
-             | ValueSome server ->
-               server.UpdateStats(
-                 {
-                   Frame = frameCount
-                   TotalTime = simTotalTime
-                   Paused = paused
-                   Width = ctx.WindowWidth
-                   Height = ctx.WindowHeight
-                   Profiler = AgentHost.profilerSnapshot profilerOpt
-                 }
-               )
-             | ValueNone -> ())
+            serverOpt
+            |> ValueOption.iter(fun server ->
+              server.UpdateStats {
+                Frame = frameCount
+                TotalTime = simTotalTime
+                Paused = paused
+                Width = ctx.WindowWidth
+                Height = ctx.WindowHeight
+                Profiler = AgentHost.profilerSnapshot profilerOpt
+              }
+
+              AgentHost.fulfillState {
+                Server = server
+                Serialize = program.AgentState
+                State = loop.Model
+                Frame = frameCount
+              })
 
             match activeStep, serverOpt with
             | ValueSome request, ValueSome server ->

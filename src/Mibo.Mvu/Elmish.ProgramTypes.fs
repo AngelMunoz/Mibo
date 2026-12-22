@@ -69,4 +69,5 @@ type Program<'Model, 'Msg> = {
   /// <remarks>When unset, the host measures nothing.</remarks>
   Profiler: FrameProfiler voption
   Agent: AgentConfig voption
+  AgentState: ('Model -> string) voption
 }

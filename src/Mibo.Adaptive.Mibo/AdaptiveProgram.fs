@@ -655,6 +655,8 @@ type AdaptiveProgram<'Frame> = {
   Profiler: FrameProfiler voption
 
   Agent: AgentConfig voption
+
+  AgentState: ('Frame -> string) voption
 }
 
 /// <summary>Functions for creating and configuring adaptive programs.</summary>
@@ -702,6 +704,7 @@ module AdaptiveProgram =
     HasInput = false
     Profiler = ValueNone
     Agent = ValueNone
+    AgentState = ValueNone
   }
 
   /// <summary>Sets the per-frame phase of the program.</summary>
@@ -804,6 +807,14 @@ module AdaptiveProgram =
             Options = options
             RequireFlag = false
           }
+  }
+
+  let withAgentState
+    (serialize: 'Frame -> string)
+    (program: AdaptiveProgram<'Frame>)
+    : AdaptiveProgram<'Frame> = {
+    program with
+        AgentState = ValueSome serialize
   }
 
   /// <summary>

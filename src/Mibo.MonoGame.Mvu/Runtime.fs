@@ -186,6 +186,7 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
             {
               Options = startup.Options
               Overlay = overlayOpt
+              HasState = program.AgentState.IsSome
               Backend = "monogame"
               Runtime = "mvu"
             }
@@ -465,19 +466,23 @@ type MiboGame<'Model, 'Msg>(mgProgram: MonoGameProgram<'Model, 'Msg>) as this =
           |> ValueOption.iter(fun path ->
             this.CaptureToPath(screenshotTargetOpt, path))
 
-        (match serverOpt with
-         | ValueSome server ->
-           server.UpdateStats(
-             {
-               Frame = frameCount
-               TotalTime = simTotalTime
-               Paused = paused
-               Width = ctx.WindowWidth
-               Height = ctx.WindowHeight
-               Profiler = AgentHost.profilerSnapshot profilerOpt
-             }
-           )
-         | ValueNone -> ())
+        serverOpt
+        |> ValueOption.iter(fun server ->
+          server.UpdateStats {
+            Frame = frameCount
+            TotalTime = simTotalTime
+            Paused = paused
+            Width = ctx.WindowWidth
+            Height = ctx.WindowHeight
+            Profiler = AgentHost.profilerSnapshot profilerOpt
+          }
+
+          AgentHost.fulfillState {
+            Server = server
+            Serialize = program.AgentState
+            State = loop.Model
+            Frame = frameCount
+          })
 
         match activeStep, serverOpt with
         | ValueSome request, ValueSome server ->

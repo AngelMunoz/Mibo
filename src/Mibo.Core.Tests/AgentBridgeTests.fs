@@ -143,6 +143,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueNone
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -201,6 +202,7 @@ let agentServerUseCaseTests =
 
       let protectedRequests = [
         getRequest(port, "/stats", false, "")
+        getRequest(port, "/state", false, "")
         getRequest(port, "/screenshot", false, "")
         getRequest(port, "/events", false, "")
         postRequest(port, "/input")
@@ -241,6 +243,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueNone
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -331,6 +334,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueNone
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -419,6 +423,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueSome overlay
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -500,6 +505,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueNone
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -585,6 +591,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueNone
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -654,6 +661,7 @@ let agentServerUseCaseTests =
           {
             Options = options
             Overlay = ValueNone
+            HasState = false
             Backend = "test-backend"
             Runtime = "test-runtime"
           }
@@ -691,4 +699,214 @@ let agentServerUseCaseTests =
         shotBody
         "screenshot_failed"
         "error response must report screenshot_failed"
+
+    testCase
+      "GET /state returns 409 state_disabled when no serializer is registered"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueNone
+            HasState = false
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let statusLine, _, body =
+        request(
+          server.Port,
+          getRequest(server.Port, "/state", true, server.Token)
+        )
+        |> splitResponse
+
+      Expect.equal
+        statusLine
+        "HTTP/1.1 409 Conflict"
+        "disabled /state must return 409"
+
+      Expect.stringContains
+        body
+        "state_disabled"
+        "error response must report state_disabled"
+
+    testCase
+      "GET /state returns serialized text and X-Mibo-Frame for concurrent waiters"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueNone
+            HasState = true
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let firstTask =
+        Task.Run(fun () ->
+          request(
+            server.Port,
+            getRequest(server.Port, "/state", true, server.Token)
+          ))
+
+      let secondTask =
+        Task.Run(fun () ->
+          request(
+            server.Port,
+            getRequest(server.Port, "/state", true, server.Token)
+          ))
+
+      let watch = Stopwatch.StartNew()
+
+      while not server.HasPendingState && watch.ElapsedMilliseconds < 2000L do
+        Thread.Sleep 10
+
+      Expect.isTrue
+        server.HasPendingState
+        "GET /state must set the pending state slot"
+
+      // Let both loopback requests join the single pending slot.
+      Thread.Sleep 100
+      server.CompleteState("{\"hp\":80,\"wave\":3}", 42L)
+
+      Expect.isTrue (firstTask.Wait 2000) "first /state response must complete"
+
+      Expect.isTrue
+        (secondTask.Wait 2000)
+        "second /state response must complete"
+
+      for response in [ firstTask.Result; secondTask.Result ] do
+        let statusLine, head, body = splitResponse response
+        Expect.equal statusLine "HTTP/1.1 200 OK" "/state must return 200"
+
+        Expect.stringContains
+          head
+          "Content-Type: text/plain; charset=utf-8"
+          "/state must return text/plain UTF-8"
+
+        Expect.stringContains
+          head
+          "X-Mibo-Frame: 42"
+          "/state must include X-Mibo-Frame"
+
+        Expect.equal body "{\"hp\":80,\"wave\":3}" "/state body must match"
+
+    testCase "GET /state returns 500 state_failed when serializer fails"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer(
+          {
+            Options = options
+            Overlay = ValueNone
+            HasState = true
+            Backend = "test-backend"
+            Runtime = "test-runtime"
+          }
+        )
+
+      server.StartListening()
+
+      let stateTask =
+        Task.Run(fun () ->
+          request(
+            server.Port,
+            getRequest(server.Port, "/state", true, server.Token)
+          ))
+
+      let watch = Stopwatch.StartNew()
+
+      while not server.HasPendingState && watch.ElapsedMilliseconds < 2000L do
+        Thread.Sleep 10
+
+      Expect.isTrue
+        server.HasPendingState
+        "GET /state must set the pending state slot"
+
+      server.FailState "boom"
+      Expect.isTrue (stateTask.Wait 2000) "/state error response must complete"
+      let statusLine, _, body = splitResponse stateTask.Result
+
+      Expect.equal
+        statusLine
+        "HTTP/1.1 500 Internal Server Error"
+        "failed /state must return 500"
+
+      Expect.stringContains
+        body
+        "state_failed"
+        "error response must report state_failed"
+
+    testCase "GET /state returns 500 state_failed when serializer returns null"
+    <| fun _ ->
+      let options = {
+        AgentOptions.defaults with
+            Port = ValueSome 0
+            Log = ValueSome(fun _ _ -> ())
+      }
+
+      use server =
+        new AgentServer {
+          Options = options
+          Overlay = ValueNone
+          HasState = true
+          Backend = "test-backend"
+          Runtime = "test-runtime"
+        }
+
+      server.StartListening()
+
+      let stateTask =
+        Task.Run(fun () ->
+          request(
+            server.Port,
+            getRequest(server.Port, "/state", true, server.Token)
+          ))
+
+      let watch = Stopwatch.StartNew()
+
+      while not server.HasPendingState && watch.ElapsedMilliseconds < 2000L do
+        Thread.Sleep 10
+
+      Expect.isTrue
+        server.HasPendingState
+        "GET /state must set the pending state slot"
+
+      server.CompleteState(Unchecked.defaultof<string>, 42L)
+      Expect.isTrue (stateTask.Wait 2000) "/state error response must complete"
+      let statusLine, _, body = splitResponse stateTask.Result
+
+      Expect.equal
+        statusLine
+        "HTTP/1.1 500 Internal Server Error"
+        "null /state must return 500"
+
+      Expect.stringContains
+        body
+        "state_failed"
+        "error response must report state_failed"
   ]

@@ -159,6 +159,8 @@ type internal AgentServerArgs = {
   Options: AgentOptions
   /// <summary>Synthetic input overlay, or <c>ValueNone</c> when input is disabled.</summary>
   Overlay: InputOverlay voption
+  /// <summary>Whether a game-state serializer is registered for <c>GET /state</c>.</summary>
+  HasState: bool
   /// <summary>Backend name of the host. <c>GET /llms.txt</c> does not publish it.</summary>
   Backend: string
   /// <summary>Runtime name of the host. <c>GET /llms.txt</c> does not publish it.</summary>
@@ -279,6 +281,15 @@ type internal AgentServer =
   member FailScreenshots:
     batch: ResizeArray<ScreenshotWaiter> * message: string -> unit
 
+  /// <summary>Whether at least one <c>GET /state</c> request is waiting for the next frame snapshot.</summary>
+  member HasPendingState: bool
+
+  /// <summary>Completes waiting <c>GET /state</c> requests with one serialized state snapshot.</summary>
+  member CompleteState: body: string * frame: int64 -> unit
+
+  /// <summary>Fails waiting <c>GET /state</c> requests.</summary>
+  member FailState: message: string -> unit
+
   /// <summary>Completes the active step after the final draw.</summary>
   member CompleteStep: completion: AgentStepCompletion -> unit
 
@@ -329,5 +340,22 @@ module internal AgentHost =
   val writePngFile: path: string * png: byte[] -> unit
   /// <summary>Fails active step and screenshot waiters with one message.</summary>
   val failAgent: args: AgentHostFailure -> unit
+
+  /// <summary>Arguments passed to <see cref="M:Mibo.Elmish.AgentHost.fulfillState``1"/>.</summary>
+  [<Struct>]
+  type internal StatePublishArgs<'T> = {
+    /// <summary>The active server.</summary>
+    Server: AgentServer
+    /// <summary>Optional caller-supplied serializer.</summary>
+    Serialize: ('T -> string) voption
+    /// <summary>Current model or forced frame.</summary>
+    State: 'T
+    /// <summary>Completed host frame index.</summary>
+    Frame: int64
+  }
+
   /// <summary>Drains queued control messages through host callbacks.</summary>
   val drainControls: controls: AgentHostControls -> unit
+
+  /// <summary>Serializes and completes a pending <c>GET /state</c> request when one is waiting.</summary>
+  val fulfillState: args: StatePublishArgs<'T> -> unit

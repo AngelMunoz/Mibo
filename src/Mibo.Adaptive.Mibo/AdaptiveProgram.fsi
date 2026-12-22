@@ -570,6 +570,9 @@ type AdaptiveProgram<'Frame> = {
 
   /// <summary>Optional localhost agent bridge. Set via <see cref="M:Mibo.Adaptive.AdaptiveProgram.withAgent"/>.</summary>
   Agent: AgentConfig voption
+
+  /// <summary>Optional serializer for <c>GET /state</c>. Set via <see cref="M:Mibo.Adaptive.AdaptiveProgram.withAgentState"/>.</summary>
+  AgentState: ('Frame -> string) voption
 }
 
 /// <summary>Functions for creating and configuring adaptive programs.</summary>
@@ -680,6 +683,25 @@ module AdaptiveProgram =
   /// <summary>Enables the optional localhost agent bridge with explicit options.</summary>
   val withAgentOptions:
     options: AgentOptions ->
+    program: AdaptiveProgram<'Frame> ->
+      AdaptiveProgram<'Frame>
+
+  /// <summary>
+  /// Registers a caller-supplied serializer for <c>GET /state</c> on the
+  /// localhost agent bridge.
+  /// </summary>
+  /// <remarks>
+  /// Mibo does not bundle a serializer (for example, for F# discriminated
+  /// unions). Pass any function that converts the forced frame to text or
+  /// JSON. The host calls it on the game thread only while a <c>GET /state</c>
+  /// request is waiting. The response uses <c>text/plain; charset=utf-8</c>
+  /// and includes <c>X-Mibo-Frame</c>. Call order relative to
+  /// <see cref="M:Mibo.Adaptive.AdaptiveProgram.withAgent"/> or
+  /// <see cref="M:Mibo.Adaptive.AdaptiveProgram.withAgentOptions"/> does not
+  /// matter.
+  /// </remarks>
+  val withAgentState:
+    serialize: ('Frame -> string) ->
     program: AdaptiveProgram<'Frame> ->
       AdaptiveProgram<'Frame>
 
