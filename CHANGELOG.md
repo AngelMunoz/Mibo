@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-23
+
 ### Added
 
 - **Core, Mvu, Adaptive, Raylib, MonoGame:** opt-in localhost HTTP/SSE agent bridge enabled with `Program.withAgent` or `AdaptiveProgram.withAgent` (`--agent` or `MIBO_AGENT=1`), or explicitly with `withAgentOptions`. Agents can send keyboard, mouse (including relative `mouse_move_delta` and normalized `mouse_scroll` notch units across backends), and gamepad input, pause, step, resume, quit, read stats, stream events, request PNG screenshots, and inspect caller-serialized game state on `GET /state` via `withAgentState`. The bridge binds loopback only, requires a valid `Host` and no `Origin`, and protects every route except unauthenticated static `GET /llms.txt` with a per-run token. Invalid startup input logs to the host callback and leaves the bridge inactive; custom `AgentOptions.Log` sinks must be thread-safe.
