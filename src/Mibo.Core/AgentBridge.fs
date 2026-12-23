@@ -2301,6 +2301,8 @@ type internal IAgentServer =
     batch: ResizeArray<ScreenshotWaiter> * message: string -> unit
 
   abstract HasPendingState: bool
+  abstract PendingStateWaiterCount: int
+  abstract PendingScreenshotCount: int
   abstract CompleteState: body: string * frame: int64 -> unit
   abstract FailState: message: string -> unit
 
@@ -2326,6 +2328,7 @@ type internal AgentServerState = {
   ShotWaiters: ConcurrentQueue<ScreenshotWaiter>
   PendingStateLock: obj
   mutable PendingState: TaskCompletionSource<StateReply> voption
+  mutable PendingStateWaiters: int
   mutable PendingControl: int
   mutable ActiveShotWaiters: int
   mutable StepInFlight: int
@@ -2825,7 +2828,18 @@ module AgentServer =
     lock state.PendingStateLock (fun () ->
       let current = state.PendingState
       state.PendingState <- ValueNone
+      state.PendingStateWaiters <- 0
       current)
+
+  let releasePendingStateWaiter
+    (state: AgentServerState, pending: TaskCompletionSource<StateReply>)
+    =
+    lock state.PendingStateLock (fun () ->
+      match state.PendingState with
+      | ValueSome current when obj.ReferenceEquals(current, pending) ->
+        if state.PendingStateWaiters > 0 then
+          state.PendingStateWaiters <- state.PendingStateWaiters - 1
+      | _ -> ())
 
   let failState(state: AgentServerState, message: string) =
     takePendingState state
@@ -3549,16 +3563,20 @@ module AgentServer =
     (state: AgentServerState)
     : TaskCompletionSource<StateReply> =
     lock state.PendingStateLock (fun () ->
-      match state.PendingState with
-      | ValueSome existing -> existing
-      | ValueNone ->
-        let created =
-          TaskCompletionSource<StateReply>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-          )
+      let pending =
+        match state.PendingState with
+        | ValueSome existing -> existing
+        | ValueNone ->
+          let created =
+            TaskCompletionSource<StateReply>(
+              TaskCreationOptions.RunContinuationsAsynchronously
+            )
 
-        state.PendingState <- ValueSome created
-        created)
+          state.PendingState <- ValueSome created
+          created
+
+      state.PendingStateWaiters <- state.PendingStateWaiters + 1
+      pending)
 
   let parseScreenshotQuery
     (state: AgentServerState, query: Dictionary<string, string>)
@@ -3739,6 +3757,8 @@ module AgentServer =
       )
     with
     | ValueNone ->
+      releasePendingStateWaiter(state, pending)
+
       if not state.ShutdownCts.IsCancellationRequested then
         do!
           sendError(
@@ -4644,6 +4664,11 @@ module AgentServer =
   let hasPendingState(state: AgentServerState) =
     lock state.PendingStateLock (fun () -> state.PendingState.IsSome)
 
+  let pendingStateWaiterCount(state: AgentServerState) =
+    lock state.PendingStateLock (fun () -> state.PendingStateWaiters)
+
+  let pendingScreenshotCount(state: AgentServerState) = state.ShotWaiters.Count
+
   let failPendingWork(state: AgentServerState) =
     let pendingShots = ResizeArray<ScreenshotWaiter>()
     let mutable waiter = Unchecked.defaultof<ScreenshotWaiter>
@@ -4796,6 +4821,7 @@ module AgentServer =
       ShotWaiters = ConcurrentQueue<ScreenshotWaiter>()
       PendingStateLock = obj()
       PendingState = ValueNone
+      PendingStateWaiters = 0
       PendingControl = 0
       ActiveShotWaiters = 0
       StepInFlight = 0
@@ -4848,6 +4874,10 @@ module AgentServer =
 
         member _.HasPendingState = hasPendingState state
 
+        member _.PendingStateWaiterCount = pendingStateWaiterCount state
+
+        member _.PendingScreenshotCount = pendingScreenshotCount state
+
         member _.CompleteState(body, frame) = completeState(state, body, frame)
 
         member _.FailState message = failState(state, message)
@@ -4888,6 +4918,10 @@ type internal AgentServer(args: AgentServerArgs) =
     service.FailScreenshots(batch, message)
 
   member _.HasPendingState = service.HasPendingState
+
+  member _.PendingStateWaiterCount = service.PendingStateWaiterCount
+
+  member _.PendingScreenshotCount = service.PendingScreenshotCount
 
   member _.CompleteState(body: string, frame: int64) =
     service.CompleteState(body, frame)
