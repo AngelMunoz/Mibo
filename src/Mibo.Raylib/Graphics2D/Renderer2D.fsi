@@ -59,7 +59,7 @@ module Renderer2DConfig =
 /// <typeparam name="Model">The application model type, passed to the view function.</typeparam>
 type Renderer2D<'Model> =
   new:
-    view: (GameContext -> 'Model -> RenderBuffer2D -> unit) *
+    [<InlineIfLambda>] view: (GameContext -> 'Model -> RenderBuffer2D -> unit) *
     config: Renderer2DConfig ->
       Renderer2D<'Model>
 

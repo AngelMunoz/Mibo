@@ -39,7 +39,7 @@ type RaylibGame<'Model, 'Msg>(program: Program<'Model, 'Msg>) =
     Raylib.SetExitKey(KeyboardKey.Null)
     Raylib.InitAudioDevice()
 
-    config.TargetFPS |> ValueOption.iter Raylib.SetTargetFPS
+    config.TargetFPS |> ValueOption.defaultValue 60 |> Raylib.SetTargetFPS
 
     match config.MinWidth, config.MinHeight with
     | ValueSome w, ValueSome h -> Raylib.SetWindowMinSize(w, h)

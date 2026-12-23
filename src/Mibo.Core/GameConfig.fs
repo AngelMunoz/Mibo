@@ -17,9 +17,10 @@ type GameConfig = {
   Height: int
   /// Window title.
   Title: string
-  /// Target render rate. <c>ValueNone</c> = use the backend's default (no cap
-  /// imposed); <c>ValueSome n</c> = cap at n FPS (MonoGame fixed timestep at
-  /// 1/n, Raylib <c>SetTargetFPS</c>). Defaults to <c>ValueNone</c>.
+  /// Target render rate. <c>ValueNone</c> = use the backend's default (60 FPS
+  /// on MonoGame and Raylib); <c>ValueSome n</c> = apply n (MonoGame fixed
+  /// timestep at 1/n, Raylib <c>SetTargetFPS n</c>, where <c>0</c> is uncapped
+  /// on Raylib). Defaults to <c>ValueNone</c>.
   TargetFPS: int voption
   /// Minimum window width in pixels. When set, enables resizable window.
   MinWidth: int voption
@@ -61,9 +62,9 @@ module GameConfig =
 
   let withTitle title config = { config with Title = title }
 
-  /// Cap the render rate at the given FPS (MonoGame fixed timestep at 1/fps,
-  /// Raylib <c>SetTargetFPS</c>). Omit it (the default) to leave the backend's
-  /// framerate behavior untouched.
+  /// Set the target render rate (MonoGame fixed timestep at 1/fps, Raylib
+  /// <c>SetTargetFPS</c>). Omit it (the default) to use the backend's default
+  /// (60 FPS on MonoGame and Raylib). Pass <c>0</c> on Raylib for uncapped FPS.
   let withTargetFPS fps config = {
     config with
         TargetFPS = ValueSome fps

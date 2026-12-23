@@ -607,11 +607,11 @@ module private CommandHandlers =
 /// <typeparam name="Model">The application model type, passed to the view function.</typeparam>
 type Renderer2D<'Model>
   (
-    view: GameContext -> 'Model -> RenderBuffer2D -> unit,
+    [<InlineIfLambda>] view: GameContext -> 'Model -> RenderBuffer2D -> unit,
     config: Renderer2DConfig
   ) =
 
-  let buffer = RenderBuffer2D(capacity = 4096)
+  let buffer = new RenderBuffer2D(capacity = 4096)
   let rtPool: IRenderTargetPool = new RenderTargetPool()
 
   let mutable _camera: Camera2D voption = ValueNone
