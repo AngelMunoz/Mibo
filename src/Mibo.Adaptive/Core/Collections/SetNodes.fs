@@ -69,9 +69,16 @@ type MapSetNode<'T, 'U when 'T: equality and 'U: equality>
       // exception leaves the node uninitialized so the next read retries.
       let snapshot = HashSet<'T>(source.GetValue())
       this.Register()
-      Collections.loadRefSet mapping snapshot &state
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        Collections.loadRefSet mapping snapshot &state
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Set <- RefCountedSet.Create()
+        state.Journal.Clear()
+        reraise()
 
   interface ISetDeltaSink<'T> with
     member this.OnDeltas(adds: 'T[], addCnt: int, rems: 'T[], remCnt: int) =
@@ -151,9 +158,16 @@ type FilterSetNode<'T when 'T: equality>
       // The flag is set last: an exception leaves the node uninitialized.
       let snapshot = HashSet<'T>(source.GetValue())
       this.Register()
-      Collections.loadPlainSet mapOpt snapshot &state
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        Collections.loadPlainSet mapOpt snapshot &state
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Set <- RefCountedSet.Create()
+        state.Journal.Clear()
+        reraise()
 
   interface ISetDeltaSink<'T> with
     member this.OnDeltas(adds: 'T[], addCnt: int, rems: 'T[], remCnt: int) =
@@ -968,18 +982,26 @@ type MapUseSetNode<'A, 'B
       let snapshot = HashSet<'A>(source.GetValue())
       this.Register()
 
-      for a in snapshot do
-        let b = mapping a
-        mapped[a] <- b
+      try
+        for a in snapshot do
+          let b = mapping a
+          mapped[a] <- b
 
-        match refs.TryGetValue b with
-        | true, r -> refs[b] <- r + 1
-        | false, _ -> refs[b] <- 1
+          match refs.TryGetValue b with
+          | true, r -> refs[b] <- r + 1
+          | false, _ -> refs[b] <- 1
 
-        state.Set.Data.Add b |> ignore
+          state.Set.Data.Add b |> ignore
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        mapped.Clear()
+        refs.Clear()
+        state.Set.Data.Clear()
+        state.Journal.Clear()
+        reraise()
 
   member private this.Drain() =
     // Removes first: the source elements are gone, their values may leave.

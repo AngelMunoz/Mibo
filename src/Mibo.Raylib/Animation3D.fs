@@ -512,9 +512,15 @@ module Animation3DState =
   /// Must be called before rendering with <c>DrawModel</c>.
   /// </remarks>
   let applyToModel(state: Animation3DState) : unit =
-    if state.Clips.Clips.Length = 0 then
+    let clipCount = state.Clips.ClipIndices.Length
+
+    if
+      clipCount = 0
+      || state.CurrentClipIndex < 0
+      || state.CurrentClipIndex >= clipCount
+    then
       ()
-    elif state.BlendTargetIndex >= 0 then
+    elif state.BlendTargetIndex >= 0 && state.BlendTargetIndex < clipCount then
       let clipA = state.Clips.ClipIndices.[state.CurrentClipIndex]
       let clipB = state.Clips.ClipIndices.[state.BlendTargetIndex]
 

@@ -43,6 +43,8 @@ module Xml =
        | true, v when Double.IsFinite v -> Arg.Decimal v
        | _ -> Arg.Word t)
 
+  exception private MarkupXmlError of string
+
   let rec private convert(el: XElement) : Node =
     // text is not markup: a non-whitespace text node (or CDATA, which
     // derives from XText) where a child element belongs is an authoring
@@ -50,8 +52,10 @@ module Xml =
     for node in el.Nodes() do
       match node with
       | :? XText as t when not(String.IsNullOrWhiteSpace t.Value) ->
-        failwith
-          $"<{el.Name.LocalName}> contains text that is not markup: '{t.Value.Trim()}'"
+        raise(
+          MarkupXmlError
+            $"<{el.Name.LocalName}> contains text that is not markup: '{t.Value.Trim()}'"
+        )
       | _ -> ()
 
     // an element definition names itself through the name attribute;
@@ -94,7 +98,10 @@ module Xml =
           Error "the document has no root element"
         else
           Ok(ImmutableArray.Create(convert root))
-      with e ->
-        // the BCL parser's message already embeds its line and position;
-        // the text-not-markup failure carries the element and the text
+      with
+      | :? System.Xml.XmlException as e ->
+        // the BCL parser's message already embeds its line and position
         Error e.Message
+      | MarkupXmlError msg ->
+        // the text-not-markup failure carries the element and the text
+        Error msg

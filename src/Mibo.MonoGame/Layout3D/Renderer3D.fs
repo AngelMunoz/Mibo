@@ -180,12 +180,11 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
       if part.Bone = Matrix.Identity then
         snapshot
       else
-        let folded = ArrayPool<Matrix>.Shared.Rent count
+        let folded = buffer.RentMatrixArray count
 
         for j = 0 to count - 1 do
           folded[j] <- part.Bone * snapshot[j]
 
-        snapshotPool.Add struct (folded, count)
         folded
 
     buffer.Add(
@@ -446,18 +445,15 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
 
   member internal this.EmitInstanced(buffer: RenderBuffer3D) =
     let groups = this.Storage
-    let snapshots = this.SnapshotPool
 
     for KeyValue(_, struct (transforms, sample)) in groups do
       if transforms.Count > 0 then
         let count = transforms.Count
-        let snapshot = ArrayPool<Matrix>.Shared.Rent count
+        let snapshot = buffer.RentMatrixArray count
         let span = CollectionsMarshal.AsSpan transforms
 
         for i = 0 to count - 1 do
           snapshot[i] <- span[i]
-
-        snapshots.Add struct (snapshot, count)
 
         match this.PartsResolver with
         | ValueSome getParts ->
@@ -535,18 +531,15 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
       shaderForKey: 'K -> Microsoft.Xna.Framework.Graphics.Effect voption
     ) =
     let groups = this.Storage
-    let snapshots = this.SnapshotPool
 
     for KeyValue(key, struct (transforms, sample)) in groups do
       if transforms.Count > 0 then
         let count = transforms.Count
-        let snapshot = ArrayPool<Matrix>.Shared.Rent count
+        let snapshot = buffer.RentMatrixArray count
         let span = CollectionsMarshal.AsSpan transforms
 
         for i = 0 to count - 1 do
           snapshot[i] <- span[i]
-
-        snapshots.Add struct (snapshot, count)
 
         let scope = shaderForKey key
 

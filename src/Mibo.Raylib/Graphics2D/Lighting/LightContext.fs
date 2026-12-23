@@ -60,8 +60,16 @@ type LightContext2D
   let maxPoint = defaultArg maxPointLights 16
   let maxOccluders = defaultArg maxOccluders 128
 
-  let litShader = defaultArg litShader (LitShader.load())
-  let nmShader = defaultArg litNormalMapShader (LitShader.loadNormalMap())
+  let litShader =
+    match litShader with
+    | Some s -> s
+    | None -> LitShader.load()
+
+  let nmShader =
+    match litNormalMapShader with
+    | Some s -> s
+    | None -> LitShader.loadNormalMap()
+
   let shadowSoftness = defaultArg softness 0.05f
   let shadowMaxDist = defaultArg maxShadowDistance 5000.0f
 

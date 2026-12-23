@@ -43,6 +43,13 @@ type RenderBuffer2D =
   /// </summary>
   member Sort: unit -> unit
 
+  /// <summary>
+  /// Returns the rented backing arrays to <see cref="T:System.Buffers.ArrayPool`1"/>.
+  /// After disposal the buffer must not be used.
+  /// </summary>
+  member Dispose: unit -> unit
+  interface IDisposable
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Fluent Draw DSL witnesses (backing Mibo.Elmish.Graphics.Draw).

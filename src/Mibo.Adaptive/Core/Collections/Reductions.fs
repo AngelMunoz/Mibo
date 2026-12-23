@@ -429,9 +429,18 @@ type ListReduceNode<'a, 'b, 's, 'v>
   member private this.EnsureInitialized() =
     if not initialized then
       this.Register()
-      this.Rebuild()
-      depVersion <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        this.Rebuild()
+        depVersion <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        mirror.Clear()
+        red <- reduction.seed
+        value <- reduction.view reduction.seed
+        journal.Clear()
+        reraise()
 
   /// Full recompute from the current view, rebuilding the mirror. Consumes
   /// the whole journal: the rebuilt state reflects every pending delta.

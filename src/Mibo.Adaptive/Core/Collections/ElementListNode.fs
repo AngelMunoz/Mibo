@@ -113,9 +113,18 @@ type ElementListNode<'T, 'U>
       // The flag is set last: an exception leaves the node uninitialized.
       let snapshot = ResizeArray<'T>(source.GetValue())
       this.Register()
-      this.Load(snapshot)
-      depVersion <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        this.Load(snapshot)
+        depVersion <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        output.Clear()
+        inputPositions.Clear()
+        cache.Clear()
+        inputCount <- 0
+        reraise()
 
   /// Apply the source journal with cache maintenance: inserts/updates run
   /// the mapping and force the aval; removes drop the cache entry

@@ -225,8 +225,16 @@ module ShadowBiasConfig =
 type ShadowAtlas(config: ShadowAtlasConfig, biasConfig: ShadowBiasConfig) =
 
   do
+    if config.MaxCasters <= 0 then
+      failwithf "MaxCasters must be positive. Got %d." config.MaxCasters
+
+    if config.Resolution <= 0 then
+      failwithf "Resolution must be positive. Got %d." config.Resolution
+
     if
-      config.DirectionalAtlasRatio < 0.0f || config.DirectionalAtlasRatio > 1.0f
+      Single.IsNaN config.DirectionalAtlasRatio
+      || config.DirectionalAtlasRatio < 0.0f
+      || config.DirectionalAtlasRatio > 1.0f
     then
       failwithf
         "DirectionalAtlasRatio must be between 0.0 and 1.0. Got %f."
@@ -264,6 +272,7 @@ type ShadowAtlas(config: ShadowAtlasConfig, biasConfig: ShadowBiasConfig) =
   let lightPositions = Array.zeroCreate<Vector3> config.MaxCasters
   let biases = Array.zeroCreate<float32> config.MaxCasters
   let casterTypes = Array.zeroCreate<int> config.MaxCasters
+  let bySlot = Array.zeroCreate<ShadowCasterData voption> config.MaxCasters
   let mutable activeCasterCount = 0
 
   // Number of non-directional casters registered this frame (point/spot). Used to subdivide
@@ -499,10 +508,20 @@ type ShadowAtlas(config: ShadowAtlasConfig, biasConfig: ShadowBiasConfig) =
 
     let mutable index = 0
 
-    for kvp in casters do
-      let caster = kvp.Value
+    // Iterate slots in deterministic AtlasRegion order instead of Dictionary enumeration order.
+    Array.Clear(bySlot, 0, bySlot.Length)
 
-      if caster.Enabled && index < config.MaxCasters then
+    for kvp in casters do
+      let c = kvp.Value
+
+      if
+        c.Enabled && c.AtlasRegion >= 0 && c.AtlasRegion < config.MaxCasters
+      then
+        bySlot[c.AtlasRegion] <- ValueSome c
+
+    for slot = 0 to config.MaxCasters - 1 do
+      match bySlot[slot] with
+      | ValueSome caster when index < config.MaxCasters ->
         for r = 0 to caster.RegionCount - 1 do
           if index < config.MaxCasters then
             let regionIndex = caster.AtlasRegion + r
@@ -520,6 +539,7 @@ type ShadowAtlas(config: ShadowAtlasConfig, biasConfig: ShadowBiasConfig) =
             biases[index] <- this.GetBias caster
             casterTypes[index] <- int caster.Type
             index <- index + 1
+      | _ -> ()
 
     // Zero out remaining slots.
     for i = index to config.MaxCasters - 1 do

@@ -687,6 +687,7 @@ type Renderer2D<'Model>
 
   interface IDisposable with
     member _.Dispose() =
+      buffer.Dispose()
       (rtPool :?> System.IDisposable).Dispose()
 
 /// <summary>Convenience constructors for <see cref="T:Mibo.Elmish.Graphics2D.Renderer2D`1"/>.</summary>
