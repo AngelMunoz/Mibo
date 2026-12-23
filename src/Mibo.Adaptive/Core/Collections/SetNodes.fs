@@ -997,6 +997,12 @@ type MapUseSetNode<'A, 'B
         initialized <- true
       with _ ->
         this.Unregister()
+        let disposedRefs = HashSet<obj>(ReferenceEqualityComparer.Instance)
+
+        for KeyValue(_, b) in mapped do
+          if disposedRefs.Add(box b) then
+            b.Dispose()
+
         mapped.Clear()
         refs.Clear()
         state.Set.Data.Clear()

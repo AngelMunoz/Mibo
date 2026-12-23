@@ -80,6 +80,7 @@ type ElementSetNode<'T, 'U when 'T: equality and 'U: equality>
         this.Unregister()
         state.Set <- RefCountedSet.Create()
         cache.Clear()
+        state.Journal.Clear()
         reraise()
 
   /// Apply the source journal with cache maintenance: removed elements drop

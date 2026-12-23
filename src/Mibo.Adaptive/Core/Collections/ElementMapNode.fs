@@ -73,6 +73,7 @@ type ElementMapNode<'K, 'V, 'U when 'K: equality>
         this.Unregister()
         state.Data.Clear()
         cache.Clear()
+        state.Journal.Clear()
         reraise()
 
   /// Apply the source journal with cache maintenance: removed keys drop
@@ -445,6 +446,7 @@ type JoinMapNode<'K1, 'V1, 'K2, 'V2, 'U when 'K1: equality and 'K2: equality>
         this.Unregister()
         state.Data.Clear()
         cache.Clear()
+        state.Journal.Clear()
         reraise()
 
   /// Apply the source journal with cache maintenance: removed keys drop

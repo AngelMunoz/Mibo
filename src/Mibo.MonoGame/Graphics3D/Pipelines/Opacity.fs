@@ -58,13 +58,17 @@ module Opacity =
       0.0f
     else
       let safeCount = min count transforms.Length
-      let mutable acc = Vector3.Zero
 
-      for i = 0 to safeCount - 1 do
-        acc <- acc + transforms[i].Translation
+      if safeCount <= 0 then
+        0.0f
+      else
+        let mutable acc = Vector3.Zero
 
-      let centroid = acc / float32 safeCount
-      Vector3.DistanceSquared(cameraPos, centroid)
+        for i = 0 to safeCount - 1 do
+          acc <- acc + transforms[i].Translation
+
+        let centroid = acc / float32 safeCount
+        Vector3.DistanceSquared(cameraPos, centroid)
 
   /// <summary>
   /// Count-aware whole-batch probe: true when any of the first <paramref name="count"/>

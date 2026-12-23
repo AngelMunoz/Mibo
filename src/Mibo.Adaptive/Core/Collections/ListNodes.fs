@@ -120,6 +120,10 @@ type FilterMapListNode<'T, 'U>
         initialized <- true
       with _ ->
         this.Unregister()
+        output.Clear()
+        inputPositions.Clear()
+        journal.Clear()
+        inputCount <- 0
         reraise()
 
   member private this.Drain() =
@@ -1250,7 +1254,12 @@ type MapUseListNode<'T, 'W when 'W: equality and 'W :> IDisposable>
         initialized <- true
       with _ ->
         this.Unregister()
+
+        for i in 0 .. output.Count - 1 do
+          output[i].Dispose()
+
         output.Clear()
+        journal.Clear()
         inputCount <- 0
         reraise()
 

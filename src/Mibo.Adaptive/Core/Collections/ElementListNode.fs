@@ -123,6 +123,7 @@ type ElementListNode<'T, 'U>
         output.Clear()
         inputPositions.Clear()
         cache.Clear()
+        journal.Clear()
         inputCount <- 0
         reraise()
 

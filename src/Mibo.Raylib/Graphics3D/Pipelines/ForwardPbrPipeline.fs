@@ -1614,7 +1614,7 @@ module internal PipelineFunctions =
         // per frame into pooled arrays — both passes share the memo (same command
         // arrays), so the second pass no longer re-copies every chunk.
         let chunkTransforms =
-          if chunkCount = safeCount && transforms.Length = safeCount then
+          if chunkCount = safeCount then
             transforms
           else
             match pool.TryGetTransformSlice(transforms, start, chunkCount) with

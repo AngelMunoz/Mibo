@@ -232,4 +232,11 @@ let opacityTests =
           "invisible parts draw nothing and cast nothing"
       }
     ]
+
+    testList "instanceCentroidDistanceSq" [
+      test "empty transforms with positive count returns 0 instead of NaN" {
+        let d = Opacity.instanceCentroidDistanceSq(Vector3.Zero, [||], 3)
+        Expect.equal d 0.0f "empty transforms must not divide by zero"
+      }
+    ]
   ]

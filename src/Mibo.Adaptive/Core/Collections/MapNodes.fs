@@ -1609,6 +1609,10 @@ type MapUseMapNode<'K, 'V, 'W
         initialized <- true
       with _ ->
         this.Unregister()
+
+        for KeyValue(_, w) in mapped do
+          w.Dispose()
+
         mapped.Clear()
         state.Data.Clear()
         state.Journal.Clear()
@@ -2096,6 +2100,11 @@ type GroupByMapNode<'K, 'V, 'G when 'K: equality and 'G: equality>
         initialized <- true
       with _ ->
         this.Unregister()
+        groups.Clear()
+        output.Clear()
+        memberGroup.Clear()
+        out.Clear()
+        journal.Clear()
         reraise()
 
   /// Apply the source journal: route every entry into its group's child.
