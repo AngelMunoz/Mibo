@@ -75,7 +75,7 @@ Both documents build the same layers with the same cells.
 
 ```fsharp
 match DocFlow.buildLayers (surface, src) with
-| Error e -> printfn "%s" e
+| Error e -> printfn "%s" (MarkupError.format e)
 | Ok layers ->
   for layer in layers do
     printfn "%s: %dx%d" layer.Name layer.Grid.Width layer.Grid.Height

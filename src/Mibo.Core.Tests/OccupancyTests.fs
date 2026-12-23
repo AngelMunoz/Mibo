@@ -46,12 +46,15 @@ let private hexGrid width height : CellGrid2D<Cell> =
     Origin = Vector2.Zero
   }
 
-let private okResult (label: string) (value: Result<'T, string>) : 'T =
+let private okResult (label: string) (value: Result<'T, OccupancyError>) : 'T =
   match value with
   | Ok scanned -> scanned
-  | Error reason -> failtestf "%s: %s" label reason
+  | Error reason -> failtestf "%s: %s" label (OccupancyError.format reason)
 
-let private errorText (label: string) (value: Result<'T, string>) : string =
+let private errorResult
+  (label: string)
+  (value: Result<'T, OccupancyError>)
+  : OccupancyError =
   match value with
   | Ok _ -> failtestf "%s: expected an error" label
   | Error reason -> reason
@@ -169,8 +172,14 @@ let tests =
         CellGrid2D.set 1 1 (spanning 1 (Span(3, 2))) grid
         CellGrid2D.set 2 2 (spanning 2 (Span(2, 2))) grid
 
-        let reason = errorText "scan" (Occupancy.scan spanOf grid)
+        let err = errorResult "scan" (Occupancy.scan spanOf grid)
 
+        Expect.equal
+          err
+          (OccupancyError.Overlap({ X = 2; Y = 2 }, { X = 1; Y = 1 }))
+          "reports overlap with both anchors"
+
+        let reason = OccupancyError.format err
         Expect.isTrue (reason.Contains "(1,1)") "names the first anchor"
         Expect.isTrue (reason.Contains "(2,2)") "names the second anchor"
         Expect.isTrue (reason.Contains "overlaps") "reports an overlap"
@@ -180,7 +189,19 @@ let tests =
         let right = squareGrid 6 4
         CellGrid2D.set 4 1 (spanning 1 (Span(3, 2))) right
 
-        let rightReason = errorText "right edge" (Occupancy.scan spanOf right)
+        let rightErr = errorResult "right edge" (Occupancy.scan spanOf right)
+
+        Expect.equal
+          rightErr
+          (OccupancyError.OutOfBounds(
+            { X = 4; Y = 1 },
+            { X = 4; Y = 1; W = 3; H = 2 },
+            6,
+            4
+          ))
+          "reports right-edge bounds error"
+
+        let rightReason = OccupancyError.format rightErr
         Expect.isTrue (rightReason.Contains "(4,1)") "names the anchor cell"
 
         Expect.isTrue
@@ -190,10 +211,21 @@ let tests =
         let bottom = squareGrid 6 4
         CellGrid2D.set 1 3 (spanning 1 (Span(2, 2))) bottom
 
-        let bottomReason =
-          errorText "bottom edge" (Occupancy.scan spanOf bottom)
+        let bottomErr = errorResult "bottom edge" (Occupancy.scan spanOf bottom)
 
-        Expect.isTrue (bottomReason.Contains "(1,3)") "names the anchor cell"
+        Expect.equal
+          bottomErr
+          (OccupancyError.OutOfBounds(
+            { X = 1; Y = 3 },
+            { X = 1; Y = 3; W = 2; H = 2 },
+            6,
+            4
+          ))
+          "reports bottom-edge bounds error"
+
+        Expect.isTrue
+          ((OccupancyError.format bottomErr).Contains "(1,3)")
+          "names the anchor cell"
 
       testCase "a hex disc past any edge fails and names the cell"
       <| fun _ ->
@@ -203,7 +235,14 @@ let tests =
           let grid = hexGrid 9 9
           CellGrid2D.set x y (spanning 1 (Radius 1)) grid
 
-          let reason = errorText label (Occupancy.scan spanOf grid)
+          let err = errorResult label (Occupancy.scan spanOf grid)
+
+          match err with
+          | OccupancyError.OutOfBounds(at, _, 9, 9) ->
+            Expect.equal at { X = x; Y = y } $"{label}: names the anchor cell"
+          | other -> failtestf "%s: expected OutOfBounds, got %A" label other
+
+          let reason = OccupancyError.format err
 
           Expect.isTrue
             (reason.Contains $"({x},{y})")
@@ -218,8 +257,15 @@ let tests =
         let hex = hexGrid 9 9
         CellGrid2D.set 4 4 (spanning 1 (Span(2, 2))) hex
 
-        let hexReason =
-          errorText "square span on hex" (Occupancy.scan spanOf hex)
+        let hexErr =
+          errorResult "square span on hex" (Occupancy.scan spanOf hex)
+
+        Expect.equal
+          hexErr
+          (OccupancyError.SpanRequiresSquare({ X = 4; Y = 4 }, Span(2, 2)))
+          "reports SpanRequiresSquare"
+
+        let hexReason = OccupancyError.format hexErr
 
         Expect.isTrue
           (hexReason.Contains "square grid")
@@ -230,8 +276,15 @@ let tests =
         let square = squareGrid 9 9
         CellGrid2D.set 4 4 (spanning 1 (Radius 1)) square
 
-        let squareReason =
-          errorText "radius on square" (Occupancy.scan spanOf square)
+        let squareErr =
+          errorResult "radius on square" (Occupancy.scan spanOf square)
+
+        Expect.equal
+          squareErr
+          (OccupancyError.RadiusRequiresHex({ X = 4; Y = 4 }, Radius 1))
+          "reports RadiusRequiresHex"
+
+        let squareReason = OccupancyError.format squareErr
 
         Expect.isTrue (squareReason.Contains "hex grid") "asks for a hex grid"
         Expect.isTrue (squareReason.Contains "(4,4)") "names the cell"
@@ -242,19 +295,29 @@ let tests =
           let grid = squareGrid 6 4
           CellGrid2D.set 2 2 (spanning 1 span) grid
 
-          let reason = errorText $"{span}" (Occupancy.scan spanOf grid)
+          let err = errorResult $"{span}" (Occupancy.scan spanOf grid)
+
+          Expect.equal
+            err
+            (OccupancyError.EmptySpan({ X = 2; Y = 2 }, span))
+            $"{span} reports EmptySpan"
 
           Expect.isTrue
-            (reason.Contains "spans nothing")
+            ((OccupancyError.format err).Contains "spans nothing")
             $"{span} covers nothing"
 
         let hex = hexGrid 6 6
         CellGrid2D.set 2 2 (spanning 1 (Radius -1)) hex
 
-        let hexReason = errorText "negative radius" (Occupancy.scan spanOf hex)
+        let hexErr = errorResult "negative radius" (Occupancy.scan spanOf hex)
+
+        Expect.equal
+          hexErr
+          (OccupancyError.EmptySpan({ X = 2; Y = 2 }, Radius -1))
+          "a negative radius reports EmptySpan"
 
         Expect.isTrue
-          (hexReason.Contains "spans nothing")
+          ((OccupancyError.format hexErr).Contains "spans nothing")
           "a negative radius covers nothing"
 
       testCase "a hex disc expands to a disc with a (2r+1) box"

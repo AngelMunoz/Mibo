@@ -71,7 +71,7 @@ let kdlTests =
           [ Arg.Decimal 0.45; Arg.Word "grass"; Arg.Word "dirt" ]
           "decimal point tokens are decimals"
 
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "positions are token starts"
     <| fun _ ->
@@ -84,13 +84,17 @@ let kdlTests =
           "2:3"
           "plot position"
 
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "unbalanced braces fail visibly"
     <| fun _ ->
       match Kdl.parse "map 36 20 {" with
       | Ok _ -> failtest "unbalanced input must not parse"
-      | Error e -> Expect.isGreaterThan e.Length 0 "the error carries a message"
+      | Error e ->
+        Expect.isGreaterThan
+          (MarkupError.format e).Length
+          0
+          "the error carries a message"
 
     testCase "a property named like a later node never captures its position"
     <| fun _ ->
@@ -108,7 +112,7 @@ let kdlTests =
           "2:1"
           "the node's own line"
 
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "a kind spelled in a line comment never captures a position"
     <| fun _ ->
@@ -126,7 +130,7 @@ let kdlTests =
           "3:5"
           "the node's own line"
 
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "an integer past the int32 range becomes a decimal"
     <| fun _ ->
@@ -134,7 +138,7 @@ let kdlTests =
         Kdl.parse
           "map 4 4 {\n    plot {\n        fillRect 1 1 4000000000 1 stone\n    }\n}"
       with
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
       | Ok roots ->
         // the resolver would reject the width; parse-level typing is
         // the point here — no overflow, a decimal instead
@@ -147,7 +151,7 @@ let kdlTests =
             [ Arg.Decimal 4e+09 ]
             "typed as decimal"
 
-        | Error e -> failtest $"parse failed: {e}"
+        | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "typed KDL literals pin their own typing"
     <| fun _ ->
@@ -155,7 +159,7 @@ let kdlTests =
       // hold the KDL side steady so the documented divergences stay
       // divergences and not drift
       match Kdl.parse "thing 0x1F 1_000 1e3 0o17 \"36\"" with
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
       | Ok roots ->
         Expect.equal
           (Seq.toList roots[0].Args)
@@ -172,13 +176,13 @@ let kdlTests =
     <| fun _ ->
       match Kdl.parse "" with
       | Ok roots -> Expect.hasLength roots 0 "no nodes"
-      | Error e -> failtest $"empty input must parse: {e}"
+      | Error e -> failtest $"empty input must parse: {MarkupError.format e}"
 
     testCase "positions come from the reader, exactly"
     <| fun _ ->
       // reader line/column at the node's name token — no text scanning
       match Kdl.parse mapSrc with
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
       | Ok roots ->
         let map = roots[0]
         Expect.equal (Markup.where mapSrc map.Position) "1:1" "the root's line"
@@ -210,15 +214,22 @@ let kdlTests =
       | Ok roots ->
         failtest $"the stray node must not parse: {roots.Length} roots"
       | Error e ->
-        Expect.stringContains e "cannot follow '}'" "the stray node is named"
-        Expect.stringContains e "(Ln 3, Col 3)" "the stray token's position"
+        Expect.equal
+          e.Failure
+          MarkupFailure.TrailingNodeAfterBrace
+          "reports TrailingNodeAfterBrace"
+
+        let text = MarkupError.format e
+        Expect.stringContains text "cannot follow '}'" "the stray node is named"
+        Expect.stringContains text "(Ln 3, Col 3)" "the stray token's position"
 
     testCase "sibling roots on separate lines still parse"
     <| fun _ ->
       // the rejection is same-line only; a node on its own line is a
       // normal root
       match Kdl.parse "map {}\nset 1 2" with
-      | Error e -> failtest $"separate-line roots must parse: {e}"
+      | Error e ->
+        failtest $"separate-line roots must parse: {MarkupError.format e}"
       | Ok roots ->
         Expect.hasLength roots 2 "two roots"
         Expect.equal roots[1].Kind "set" "the second root's kind"
@@ -231,7 +242,17 @@ let kdlTests =
       match Kdl.parse "map {\n  field { fill grass\n}" with
       | Ok roots -> failtest "the unclosed brace must not parse"
       | Error e ->
-        Expect.stringContains e "unclosed '}' in node 'map'" "the awaiting node"
+        Expect.equal
+          e.Failure
+          (MarkupFailure.UnclosedBrace "map")
+          "reports UnclosedBrace"
+
+        let text = MarkupError.format e
+
+        Expect.stringContains
+          text
+          "unclosed '}' in node 'map'"
+          "the awaiting node"
         // the parse appends the trailing newline, so EOF lands on Ln 4
-        Expect.stringContains e "(Ln 4, Col 1)" "the end position"
+        Expect.stringContains text "(Ln 4, Col 1)" "the end position"
   ]

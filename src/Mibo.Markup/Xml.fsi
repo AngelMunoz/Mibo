@@ -31,4 +31,4 @@ module Xml =
   /// Parses one XML markup document into its root nodes (one root
   /// element; `map` is the usual one). Parse failures carry the
   /// parser's line and position.
-  val parse: src: string -> Result<ImmutableArray<Node>, string>
+  val parse: src: string -> Result<ImmutableArray<Node>, MarkupError>

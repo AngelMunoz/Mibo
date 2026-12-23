@@ -64,7 +64,7 @@ let private spanGrid() =
 let private scanSpans(grid: CellGrid2D<int>) : Occupancy =
   match Occupancy.scan spanProjection grid with
   | Ok occupancy -> occupancy
-  | Error reason -> failtest reason
+  | Error reason -> failtest(OccupancyError.format reason)
 
 [<Tests>]
 let tests =

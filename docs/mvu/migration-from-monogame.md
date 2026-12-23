@@ -160,7 +160,7 @@ type GameConfig = {
   Width: int          // default: 800
   Height: int         // default: 600
   Title: string       // default: varies by backend
-  TargetFPS: int voption  // default: ValueNone (backend default); ValueSome n to cap
+  TargetFPS: int voption  // default: ValueNone (60 FPS default on both backends; 0 is uncapped on raylib); ValueSome n to cap
   MinWidth: int voption
   MinHeight: int voption
 }

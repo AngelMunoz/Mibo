@@ -31,7 +31,7 @@ let private surface: Doc.Surface<int> = {
   Doc.WithSpan = ValueNone
 }
 
-let private resolveKdl(src: string) : Result<Doc.Item<int>[], string> =
+let private resolveKdl(src: string) : Result<Doc.Item<int>[], MarkupError> =
   Kdl.parse src |> Result.bind(fun roots -> Doc.resolve surface src roots)
 
 /// A cell that states how many cells its instance covers, and lets a statement
@@ -56,7 +56,9 @@ let private spanSurface: Doc.Surface<SpanCell> = {
   Doc.WithSpan = ValueSome(fun cell span -> { cell with Span = span })
 }
 
-let private resolveSpan(src: string) : Result<Doc.Item<SpanCell>[], string> =
+let private resolveSpan
+  (src: string)
+  : Result<Doc.Item<SpanCell>[], MarkupError> =
   Kdl.parse src |> Result.bind(fun roots -> Doc.resolve spanSurface src roots)
 
 [<Tests>]
@@ -85,7 +87,7 @@ let resolveTests =
         Expect.equal plaza.Style.At (ValueSome { X = 1; Y = 2 }) "inline x= y="
         Expect.equal plaza.Style.Pack (ValueSome Doc.Flow) "pack from the rule"
 
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "templates expand and merge bodies"
@@ -131,7 +133,7 @@ let resolveTests =
           (ValueSome 2)
           "the declaration body painted"
 
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "repeat duplicates known children"
@@ -149,7 +151,7 @@ let resolveTests =
         Expect.hasLength plot.Children 2 "repeat 2 duplicates the child"
         Expect.equal plot.Children[0].Name "grove" "the repeated child"
 
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "nested repeats fail on the total node cap"
@@ -160,8 +162,12 @@ let resolveTests =
       with
       | Ok _ -> failtest "a nested repeat blowup must fail"
       | Error e ->
-        Expect.stringContains e "past the 100000 node cap" "names the total cap"
-        Expect.stringContains e "2:" "carries the line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "past the 100000 node cap"
+          "names the total cap"
+
+        Expect.stringContains (MarkupError.format e) "2:" "carries the line"
 
     testCase "tracks and areas resolve"
     <| fun _ ->
@@ -196,7 +202,7 @@ let resolveTests =
         Expect.equal grove.Style.Col (ValueSome 0) "col placement"
         Expect.equal grove.Style.Row (ValueSome 0) "row placement"
 
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "statements resolve with named and positional slots"
@@ -225,7 +231,7 @@ let resolveTests =
 
         Expect.equal plot.Name "plot" "the plot resolved"
 
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "the set anchor form resolves one positional cell"
@@ -242,7 +248,10 @@ let resolveTests =
       match resolveKdl "map 8 6 {\n  plot {\n    set way extra\n  }\n}" with
       | Ok _ -> failtest "an ambiguous set must fail"
       | Error e ->
-        Expect.stringContains e "'set' wants" "names the accepted forms"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'set' wants"
+          "names the accepted forms"
 
     testCase "a set mixing coordinate and align channels fails loud"
     <| fun _ ->
@@ -252,7 +261,11 @@ let resolveTests =
           "map 8 6 {\n  plot {\n    set x=1 y=2 hplace=center way\n  }\n}"
       with
       | Ok _ -> failtest "a mixed-channel set must fail"
-      | Error e -> Expect.stringContains e "not both" "names the clash"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "not both"
+          "names the clash"
 
     testCase "a set with both align spellings fails loud"
     <| fun _ ->
@@ -264,15 +277,22 @@ let resolveTests =
       with
       | Ok _ -> failtest "a double-spelled align must fail"
       | Error e ->
-        Expect.stringContains e "one spelling per axis" "names the rule"
+        Expect.stringContains
+          (MarkupError.format e)
+          "one spelling per axis"
+          "names the rule"
 
     testCase "a map with a doubled dimension fails the build"
     <| fun _ ->
       match resolveKdl "map w=4 w=6 h=4 {\n  plot {}\n}" with
       | Ok _ -> failtest "the doubled dimension must fail"
       | Error e ->
-        Expect.stringContains e "defines 'w' more than once" "names the typo"
-        Expect.stringContains e "1:" "carries the line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "defines 'w' more than once"
+          "names the typo"
+
+        Expect.stringContains (MarkupError.format e) "1:" "carries the line"
 
     testCase "an area row without names fails the build"
     <| fun _ ->
@@ -282,31 +302,43 @@ let resolveTests =
           "map 8 6 {\n  grid cols=\"1 1\" areas=\"road woods;\" {\n    plot area=road { fill grass }\n  }\n}"
       with
       | Ok _ -> failtest "the names-less area row must fail"
-      | Error e -> Expect.stringContains e "an area row needs" "names the slip"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "an area row needs"
+          "names the slip"
 
     testCase "a map with extra positional args fails the build"
     <| fun _ ->
       match resolveKdl "map 8 6 9 {\n  plot {}\n}" with
       | Ok _ -> failtest "the extra map argument must fail"
       | Error e ->
-        Expect.stringContains e "extra argument" "names the leftover"
-        Expect.stringContains e "1:" "carries the line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "extra argument"
+          "names the leftover"
+
+        Expect.stringContains (MarkupError.format e) "1:" "carries the line"
 
     testCase "unknown elements fail with their position"
     <| fun _ ->
       match resolveKdl "map 8 6 {\n  plaza x=1 y=1\n}" with
       | Ok _ -> failtest "unknown element must fail"
       | Error e ->
-        Expect.stringContains e "unknown element 'plaza'" "names the element"
-        Expect.stringContains e "2:" "carries the line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "unknown element 'plaza'"
+          "names the element"
+
+        Expect.stringContains (MarkupError.format e) "2:" "carries the line"
 
     testCase "unknown words fail with their position"
     <| fun _ ->
       match resolveKdl "map 8 6 {\n  plot {\n    fill moss\n  }\n}" with
       | Ok _ -> failtest "unknown word must fail"
       | Error e ->
-        Expect.stringContains e "moss" "names the word"
-        Expect.stringContains e "3:" "carries the line"
+        Expect.stringContains (MarkupError.format e) "moss" "names the word"
+        Expect.stringContains (MarkupError.format e) "3:" "carries the line"
 
     testCase "unknown kernels in game element bodies fail the build"
     <| fun _ ->
@@ -331,15 +363,19 @@ let resolveTests =
         match Doc.resolve bad "map 4 4 { broken }" roots with
         | Ok _ -> failtest "the bad kernel must fail the build"
         | Error e ->
-          Expect.stringContains e "nope" "names the kernel"
-          Expect.stringContains e "broken" "names the element"
+          let text = MarkupError.format e
+          Expect.stringContains text "nope" "names the kernel"
+          Expect.stringContains text "broken" "names the element"
 
     testCase "bad properties fail with their position"
     <| fun _ ->
       match resolveKdl "map 8 6 {\n  plot x=fast y=1 {}\n}" with
       | Ok _ -> failtest "a bad property must fail"
       | Error e ->
-        Expect.stringContains e "'x' wants a number" "names the property"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'x' wants a number"
+          "names the property"
 
     testCase "a map mixes the two dimension channels"
     <| fun _ ->
@@ -359,7 +395,11 @@ let resolveTests =
     <| fun _ ->
       match resolveKdl "map 36 20 5 {\n  generate plain\n}" with
       | Ok _ -> failtest "a third dimension must fail"
-      | Error e -> Expect.stringContains e "extra argument" "names the leftover"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "extra argument"
+          "names the leftover"
 
     testCase "a root node that is not the map fails the build"
     <| fun _ ->
@@ -368,8 +408,12 @@ let resolveTests =
       with
       | Ok _ -> failtest "a stray root must fail instead of vanishing"
       | Error e ->
-        Expect.stringContains e "is not a root node" "says why"
-        Expect.stringContains e "plot" "names the node"
+        Expect.stringContains
+          (MarkupError.format e)
+          "is not a root node"
+          "says why"
+
+        Expect.stringContains (MarkupError.format e) "plot" "names the node"
 
     testCase "a second map fails the build"
     <| fun _ ->
@@ -378,23 +422,31 @@ let resolveTests =
           "map 4 4 {\n  generate plain\n}\nmap 2 2 {\n  generate plain\n}"
       with
       | Ok _ -> failtest "two maps must fail"
-      | Error e -> Expect.stringContains e "2 map nodes" "counts them"
+      | Error e ->
+        Expect.stringContains (MarkupError.format e) "2 map nodes" "counts them"
 
     testCase "a document with no map says what a map needs"
     <| fun _ ->
       match resolveKdl "map {\n  generate plain\n}" with
       | Ok _ -> failtest "a document without a map must fail"
       | Error e ->
-        Expect.stringContains e "map 36 20" "names the positional form"
-        Expect.stringContains e "map w=36 h=20" "names the property form"
+        Expect.stringContains
+          (MarkupError.format e)
+          "map 36 20"
+          "names the positional form"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "map w=36 h=20"
+          "names the property form"
 
     testCase "a repeat past the cap fails the build"
     <| fun _ ->
       match resolveKdl "map 4 4 {\n  repeat 2000000000 { grove }\n}" with
       | Ok _ -> failtest "an unbounded repeat must fail"
       | Error e ->
-        Expect.stringContains e "cap" "names the cap"
-        Expect.stringContains e "2:" "carries the line"
+        Expect.stringContains (MarkupError.format e) "cap" "names the cap"
+        Expect.stringContains (MarkupError.format e) "2:" "carries the line"
 
     testCase "a duplicate template name fails the build"
     <| fun _ ->
@@ -407,7 +459,11 @@ let resolveTests =
 }"""
       with
       | Ok _ -> failtest "a duplicate template must fail"
-      | Error e -> Expect.stringContains e "defined twice" "names the clash"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "defined twice"
+          "names the clash"
 
     testCase "a template colliding with a surface element fails the build"
     <| fun _ ->
@@ -419,7 +475,11 @@ let resolveTests =
 }"""
       with
       | Ok _ -> failtest "the surface collision must fail"
-      | Error e -> Expect.stringContains e "collides" "names the clash"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "collides"
+          "names the clash"
 
     testCase "tracks and areas are the container's own properties"
     <| fun _ ->
@@ -459,16 +519,27 @@ let resolveTests =
       match resolveKdl "map 4 2 {\n  plot { cols 1 1; fill grass }\n}" with
       | Ok _ -> failtest "a track child must fail"
       | Error e ->
-        Expect.stringContains e "'cols' is a property" "points at the property"
-        Expect.stringContains e "state it as cols=" "shows the track form"
-        Expect.stringContains e "2:" "carries the line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'cols' is a property"
+          "points at the property"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "state it as cols="
+          "shows the track form"
+
+        Expect.stringContains (MarkupError.format e) "2:" "carries the line"
 
       match
         resolveKdl "map 4 2 {\n  plot { areas { r a b }; fill grass }\n}"
       with
       | Ok _ -> failtest "an area child must fail"
       | Error e ->
-        Expect.stringContains e "state it as areas=" "shows the template form"
+        Expect.stringContains
+          (MarkupError.format e)
+          "state it as areas="
+          "shows the template form"
 
     testCase "a doubled list property fails the build"
     <| fun _ ->
@@ -477,14 +548,21 @@ let resolveTests =
           "map 4 2 {\n  plot cols=\"1 1\" cols=\"1 1 1\" { fill grass }\n}"
       with
       | Ok _ -> failtest "a repeated list property must fail"
-      | Error e -> Expect.stringContains e "more than once" "names the repeat"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "more than once"
+          "names the repeat"
 
     testCase "an empty list property fails the build"
     <| fun _ ->
       match resolveKdl "map 4 2 {\n  plot cols=\"\" { fill grass }\n}" with
       | Ok _ -> failtest "an empty track list must fail"
       | Error e ->
-        Expect.stringContains e "states an empty 'cols'" "names the empty list"
+        Expect.stringContains
+          (MarkupError.format e)
+          "states an empty 'cols'"
+          "names the empty list"
 
     testCase "a one-number list is one track"
     <| fun _ ->
@@ -493,7 +571,7 @@ let resolveTests =
       match resolveKdl "map 4 2 {\n  plot cols=3 { fill grass }\n}" with
       | Ok [| root |] ->
         Expect.equal root.Children[0].Cols [| Weight 3f |] "one weight track"
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "a fractional track fails"
@@ -501,7 +579,10 @@ let resolveTests =
       match resolveKdl "map 4 2 {\n  plot cols=\"2.5\" { fill grass }\n}" with
       | Ok _ -> failtest "a fraction must fail"
       | Error e ->
-        Expect.stringContains e "a track wants a ratio" "names the token"
+        Expect.stringContains
+          (MarkupError.format e)
+          "a track wants a ratio"
+          "names the token"
 
     testCase "a style rule cannot state tracks"
     <| fun _ ->
@@ -512,7 +593,7 @@ let resolveTests =
       | Ok _ -> failtest "a rule must not state tracks"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "a style rule cannot state 'cols'"
           "names the rule"
 
@@ -524,8 +605,15 @@ let resolveTests =
       with
       | Ok _ -> failtest "an over-wide row must fail"
       | Error e ->
-        Expect.stringContains e "an area row has 3 names" "names the row"
-        Expect.stringContains e "'plot'" "names the container"
+        Expect.stringContains
+          (MarkupError.format e)
+          "an area row has 3 names"
+          "names the row"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "'plot'"
+          "names the container"
 
     testCase "an element definition reads its extent from either channel"
     <| fun _ ->
@@ -538,7 +626,7 @@ let resolveTests =
           root.Children[0].Element.Extent
           (ValueSome { W = 3; H = 2 })
           "the positional extent reads"
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "an element definition past its two extents fails"
@@ -547,7 +635,11 @@ let resolveTests =
         resolveKdl "map 8 6 {\n  element hut 3 3 3 { fill grass }\n  hut\n}"
       with
       | Ok _ -> failtest "a third number must fail"
-      | Error e -> Expect.stringContains e "extra argument" "names the leftover"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "extra argument"
+          "names the leftover"
 
     testCase "an element cannot take a name the vocabulary owns"
     <| fun _ ->
@@ -556,20 +648,30 @@ let resolveTests =
       with
       | Ok _ -> failtest "a reserved name must fail"
       | Error e ->
-        Expect.stringContains e "the markup vocabulary owns" "names the clash"
+        Expect.stringContains
+          (MarkupError.format e)
+          "the markup vocabulary owns"
+          "names the clash"
 
     testCase "a repeated property fails the build"
     <| fun _ ->
       match resolveKdl "map 4 2 {\n  plot w=1 w=3 { fill grass }\n}" with
       | Ok _ -> failtest "a repeated property must fail"
-      | Error e -> Expect.stringContains e "more than once" "names the repeat"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "more than once"
+          "names the repeat"
 
     testCase "a layer holding only a track node fails"
     <| fun _ ->
       match resolveKdl "map 8 6 {\n  layer g {\n    cols 1 1\n  }\n}" with
       | Ok _ -> failtest "a layer with no content must fail"
       | Error e ->
-        Expect.stringContains e "'cols' is a property" "points at the property"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'cols' is a property"
+          "points at the property"
 
     testCase "a layer states its own tracks"
     <| fun _ ->
@@ -583,7 +685,7 @@ let resolveTests =
           root.Children[0].Cols
           [| Weight 1f; Weight 1f |]
           "the layer carries its tracks"
-      | Error e -> failtest e
+      | Error e -> failtest(MarkupError.format e)
       | Ok _ -> failtest "expected exactly one root item"
 
     testCase "a surface element under a reserved name fails the build"
@@ -609,7 +711,10 @@ let resolveTests =
         match Doc.resolve bad "map 4 4 {\n  generate plain\n}" roots with
         | Ok _ -> failtest "a reserved surface name must fail"
         | Error e ->
-          Expect.stringContains e "the markup vocabulary owns" "names the clash"
+          Expect.stringContains
+            (MarkupError.format e)
+            "the markup vocabulary owns"
+            "names the clash"
 
     testCase "XML reads the three lists from the container's properties"
     <| fun _ ->
@@ -660,7 +765,7 @@ let resolveTests =
         | Ok _ -> failtest "a track child must fail"
         | Error e ->
           Expect.stringContains
-            e
+            (MarkupError.format e)
             "'cols' is a property"
             "points at the property"
   ]
@@ -739,11 +844,14 @@ let resolveLayerTests =
       | Ok _ -> failtest "the duplicate layer must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "layer 'ground' is declared twice"
           "names the clash"
 
-        Expect.stringContains e "3:" "carries the second node's line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "3:"
+          "carries the second node's line"
 
     testCase "a layer inside a plot fails"
     <| fun _ ->
@@ -754,11 +862,11 @@ let resolveLayerTests =
       | Ok _ -> failtest "a nested layer must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "legal only directly under the map"
           "names the rule"
 
-        Expect.stringContains e "3:" "carries the line"
+        Expect.stringContains (MarkupError.format e) "3:" "carries the line"
 
     testCase "a layer inside an element fails"
     <| fun _ ->
@@ -769,11 +877,11 @@ let resolveLayerTests =
       | Ok _ -> failtest "a layer in an element must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "legal only directly under the map"
           "names the rule"
 
-        Expect.stringContains e "3:" "carries the line"
+        Expect.stringContains (MarkupError.format e) "3:" "carries the line"
 
     testCase "a layer inside a layer fails"
     <| fun _ ->
@@ -784,18 +892,19 @@ let resolveLayerTests =
       | Ok _ -> failtest "a layer in a layer must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "legal only directly under the map"
           "names the rule"
 
-        Expect.stringContains e "3:" "carries the line"
+        Expect.stringContains (MarkupError.format e) "3:" "carries the line"
 
     testCase "a layer takes one name and nothing else"
     <| fun _ ->
       let rejects (doc: string) (expected: string) =
         match resolveKdl doc with
         | Ok _ -> failtest $"the document must fail: {doc}"
-        | Error e -> Expect.stringContains e expected "names the rule"
+        | Error e ->
+          Expect.stringContains (MarkupError.format e) expected "names the rule"
 
       rejects
         "map 8 6 {\n  layer ground x=1 { fill grass }\n}"
@@ -814,11 +923,11 @@ let resolveLayerTests =
         | Ok _ -> failtest $"the empty layer must fail: {doc}"
         | Error e ->
           Expect.stringContains
-            e
+            (MarkupError.format e)
             "holds no statements or children"
             "names the slip"
 
-          Expect.stringContains e "2:" "carries the line"
+          Expect.stringContains (MarkupError.format e) "2:" "carries the line"
 
       // a declaration is a leaf: on its own it leaves the layer painting
       // nothing, exactly as an empty layer does
@@ -982,9 +1091,20 @@ let spanTests =
         | Ok _ ->
           failtestf "%s: a spanning word must fail in an area statement" label
         | Error e ->
-          Expect.stringContains e "'slab'" $"{label}: names the word"
-          Expect.stringContains e "spans 4x2" $"{label}: names the span"
-          Expect.stringContains e "2:" $"{label}: carries the line"
+          Expect.stringContains
+            (MarkupError.format e)
+            "'slab'"
+            $"{label}: names the word"
+
+          Expect.stringContains
+            (MarkupError.format e)
+            "spans 4x2"
+            $"{label}: names the span"
+
+          Expect.stringContains
+            (MarkupError.format e)
+            "2:"
+            $"{label}: carries the line"
 
     testCase "set places a spanning word and the extent follows it"
     <| fun _ ->
@@ -1022,7 +1142,10 @@ let spanTests =
       match resolveSpan "map 9 9 {\n  set 1 1 slab spanX=2\n}" with
       | Ok _ -> failtest "half a span must fail"
       | Error e ->
-        Expect.stringContains e "both spanX and spanZ" "asks for the pair"
+        Expect.stringContains
+          (MarkupError.format e)
+          "both spanX and spanZ"
+          "asks for the pair"
 
     testCase "a stated span needs a surface that can write one"
     <| fun _ ->
@@ -1042,25 +1165,40 @@ let spanTests =
         match Doc.resolve pinned src roots with
         | Ok _ -> failtest "a stated span must need a surface that writes one"
         | Error e ->
-          Expect.stringContains e "cannot state a span" "names the gap"
+          Expect.stringContains
+            (MarkupError.format e)
+            "cannot state a span"
+            "names the gap"
 
     testCase "a stated box does not size a hex span"
     <| fun _ ->
       match resolveSpan "map 9 9 {\n  set 1 1 hut spanX=2 spanZ=2\n}" with
       | Ok _ -> failtest "a box must not size a hex span"
-      | Error e -> Expect.stringContains e "hex span" "names the shape"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "hex span"
+          "names the shape"
 
     testCase "a span covers at least one cell"
     <| fun _ ->
       match resolveSpan "map 9 9 {\n  set 1 1 slab spanX=0 spanZ=2\n}" with
       | Ok _ -> failtest "a zero span must fail"
-      | Error e -> Expect.stringContains e "at least one cell" "names the rule"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "at least one cell"
+          "names the rule"
 
     testCase "span properties belong to set alone"
     <| fun _ ->
       match resolveSpan "map 9 9 {\n  fill grass spanX=2\n}" with
       | Ok _ -> failtest "an area statement takes no span"
-      | Error e -> Expect.stringContains e "spanX" "names the argument"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "spanX"
+          "names the argument"
 
     testCase "a style size must agree with the span"
     <| fun _ ->
@@ -1074,9 +1212,20 @@ let spanTests =
       match resolveSpan(document 2 6) with
       | Ok _ -> failtest "a disagreeing style size must fail"
       | Error e ->
-        Expect.stringContains e "'deck'" "names the element"
-        Expect.stringContains e "states w= 2" "names the stated size"
-        Expect.stringContains e "covers 4 cells across" "names the span"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'deck'"
+          "names the element"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "states w= 2"
+          "names the stated size"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "covers 4 cells across"
+          "names the span"
 
     testCase "a declared extent must agree with the span"
     <| fun _ ->
@@ -1090,8 +1239,15 @@ let spanTests =
       match resolveSpan(document 5 2) with
       | Ok _ -> failtest "a disagreeing declared size must fail"
       | Error e ->
-        Expect.stringContains e "'deck'" "names the element"
-        Expect.stringContains e "declares w= 5" "names the declared size"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'deck'"
+          "names the element"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "declares w= 5"
+          "names the declared size"
 
     testCase "a game element body cannot fill with a spanning word"
     <| fun _ ->
@@ -1114,6 +1270,7 @@ let spanTests =
         match Doc.resolve bad src roots with
         | Ok _ -> failtest "a spanning fill in a game element body must fail"
         | Error e ->
-          Expect.stringContains e "'broken'" "names the element"
-          Expect.stringContains e "spans 4x2" "names the span"
+          let text = MarkupError.format e
+          Expect.stringContains text "'broken'" "names the element"
+          Expect.stringContains text "spans 4x2" "names the span"
   ]

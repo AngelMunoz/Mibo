@@ -30,7 +30,7 @@ module Kdl =
   // reader's one-based line/column pairs convert to offsets against it.
   // The trailing newline the reader wants never starts a node, so the
   // table covers every position a node can have.
-  exception private MarkupKdlError of string
+  exception private MarkupKdlError of MarkupError
 
   let private lineStarts(src: string) : int[] =
     let starts = ResizeArray<int>()
@@ -101,7 +101,7 @@ module Kdl =
   /// messages carry the reader's line and column; node positions feed
   /// `Markup.where`, so resolution errors point at the authoring line.
   /// An empty document parses to zero roots.
-  let parse(src: string) : Result<ImmutableArray<Node>, string> =
+  let parse(src: string) : Result<ImmutableArray<Node>, MarkupError> =
     let src = if src.EndsWith("\n") then src else src + "\n"
     let starts = lineStarts src
 
@@ -110,8 +110,14 @@ module Kdl =
 
       // every adapter-level failure carries the reader's position, so
       // errors keep a line and column even before resolution
-      let here() =
-        $"(Ln {reader.Line}, Col {reader.Column})"
+      let failHere(failure: MarkupFailure) =
+        raise(
+          MarkupKdlError(
+            MarkupError.atLocation
+              $"(Ln {reader.Line}, Col {reader.Column})"
+              failure
+          )
+        )
 
       let readArg() : Arg =
         match reader.TokenType with
@@ -133,16 +139,13 @@ module Kdl =
         | KdlTokenType.False ->
           reader.Read() |> ignore
           Arg.Word "false"
-        | KdlTokenType.Null ->
-          raise(MarkupKdlError $"#null is not used in stamp markup {here()}")
+        | KdlTokenType.Null -> failHere(MarkupFailure.DisallowedLiteral "#null")
         | KdlTokenType.Infinity ->
-          raise(MarkupKdlError $"#inf is not used in stamp markup {here()}")
-        | KdlTokenType.NaN ->
-          raise(MarkupKdlError $"#nan is not used in stamp markup {here()}")
+          failHere(MarkupFailure.DisallowedLiteral "#inf")
+        | KdlTokenType.NaN -> failHere(MarkupFailure.DisallowedLiteral "#nan")
         | t ->
-          raise(
-            MarkupKdlError
-              $"unexpected token {t} where a value was expected {here()}"
+          failHere(
+            MarkupFailure.UnexpectedToken(string t, KdlTokenContext.Value)
           )
 
       // The caller consumes a closing brace: parseNodes stops on it, and
@@ -165,22 +168,18 @@ module Kdl =
             if reader.TokenType = KdlTokenType.String then
               parseNode() |> ignore
             else
-              raise(
-                MarkupKdlError
-                  $"'/-' is supported before whole nodes only {here()}"
-              )
+              failHere MarkupFailure.InvalidSlashdash
           | KdlTokenType.String -> builder.Add(parseNode())
           // the same rejections as value position — one message shape
           // per token, whatever context it appears in
           | KdlTokenType.Null ->
-            raise(MarkupKdlError $"#null is not used in stamp markup {here()}")
+            failHere(MarkupFailure.DisallowedLiteral "#null")
           | KdlTokenType.Infinity ->
-            raise(MarkupKdlError $"#inf is not used in stamp markup {here()}")
-          | KdlTokenType.NaN ->
-            raise(MarkupKdlError $"#nan is not used in stamp markup {here()}")
+            failHere(MarkupFailure.DisallowedLiteral "#inf")
+          | KdlTokenType.NaN -> failHere(MarkupFailure.DisallowedLiteral "#nan")
           | t ->
-            raise(
-              MarkupKdlError $"unexpected token {t}; expected a node {here()}"
+            failHere(
+              MarkupFailure.UnexpectedToken(string t, KdlTokenContext.Node)
             )
 
         builder.ToImmutable()
@@ -220,7 +219,7 @@ module Kdl =
               // the named node is the innermost one still awaiting its
               // brace: in `map { field { fill grass` the single `}` on
               // the last line closes field, so map is the node reported
-              raise(MarkupKdlError $"unclosed '}}' in node '{kind}' {here()}")
+              failHere(MarkupFailure.UnclosedBrace kind)
 
             // KDL 2.0: only whitespace and comments may follow the
             // closing brace on its line. The reader now sits on the next
@@ -231,10 +230,7 @@ module Kdl =
             if
               reader.TokenType = KdlTokenType.String && reader.Line = braceLine
             then
-              raise(
-                MarkupKdlError
-                  $"a node cannot follow '}}' on the same line {here()}"
-              )
+              failHere MarkupFailure.TrailingNodeAfterBrace
 
             doneNode <- true // the children block ends the node
           | KdlTokenType.Newline
@@ -243,24 +239,21 @@ module Kdl =
             doneNode <- true
           | KdlTokenType.CloseBrace -> doneNode <- true // parent consumes
           | KdlTokenType.EndOfFile -> doneNode <- true
-          | KdlTokenType.Slashdash ->
-            raise(
-              MarkupKdlError
-                $"'/-' is supported before whole nodes only {here()}"
-            )
-          | KdlTokenType.Equals ->
-            raise(MarkupKdlError $"unexpected '=' {here()}")
+          | KdlTokenType.Slashdash -> failHere MarkupFailure.InvalidSlashdash
+          | KdlTokenType.Equals -> failHere MarkupFailure.UnexpectedEquals
           // the same three rejections as value position — one message
           // shape per token, whatever context it appears in
           | KdlTokenType.Null ->
-            raise(MarkupKdlError $"#null is not used in stamp markup {here()}")
+            failHere(MarkupFailure.DisallowedLiteral "#null")
           | KdlTokenType.Infinity ->
-            raise(MarkupKdlError $"#inf is not used in stamp markup {here()}")
-          | KdlTokenType.NaN ->
-            raise(MarkupKdlError $"#nan is not used in stamp markup {here()}")
+            failHere(MarkupFailure.DisallowedLiteral "#inf")
+          | KdlTokenType.NaN -> failHere(MarkupFailure.DisallowedLiteral "#nan")
           | t ->
-            raise(
-              MarkupKdlError $"unexpected token {t} in node '{kind}' {here()}"
+            failHere(
+              MarkupFailure.UnexpectedToken(
+                string t,
+                KdlTokenContext.InsideNode kind
+              )
             )
 
         // a template definition carries its name as the first argument
@@ -288,9 +281,10 @@ module Kdl =
       let roots = parseNodes()
 
       if reader.TokenType <> KdlTokenType.EndOfFile then
-        raise(MarkupKdlError $"unbalanced '}}' {here()}")
+        failHere MarkupFailure.UnbalancedBrace
 
       Ok roots
     with
-    | :? KdlSharp.Exceptions.KdlException as e -> Error e.Message
-    | MarkupKdlError msg -> Error msg
+    | :? KdlSharp.Exceptions.KdlException as e ->
+      Error(MarkupError.ofFailure(MarkupFailure.KdlParse e.Message))
+    | MarkupKdlError err -> Error err

@@ -147,7 +147,7 @@ One call parses, resolves, emits, paints, and scans every layer.
 let layers =
   match DocFlow.buildLayers (surface, src) with
   | Ok layers -> layers
-  | Error reason -> failwith reason
+  | Error reason -> failwith (MarkupError.format reason)
 ```
 
 Each layer is a `BuiltLayer<'T>`: `Name`, `Grid`, `Landmarks`, `Occupancy`.
@@ -266,8 +266,9 @@ let map =
 let struct (grid, marks) = newGrid 24 16 |> Flow.run map
 
 let occupancy =
-  Occupancy.scan spanOf grid
-  |> Result.defaultWith failwith
+  match Occupancy.scan spanOf grid with
+  | Ok occ -> occ
+  | Error err -> failwith (OccupancyError.format err)
 ```
 
 A named stamp answers `Flow.tryPosition`, not `Flow.taggedRects`:

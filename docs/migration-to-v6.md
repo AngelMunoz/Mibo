@@ -19,9 +19,9 @@ v6 puts every grid behind one storage type and one authoring DSL:
 - **3D becomes a heightmap.** The vertical axis moves into the tile
   (`{ Kind: BlockKind; Height: int }`). The grid stores the footprint.
 
-Nothing breaks compilation today. Every retired module carries
-`[<Obsolete>]` and still works. You can migrate one level at a time
-while the compat surface still compiles.
+> **Note (v8):** The `[<Obsolete>]` compatibility surface described below compiled in v6 and v7, and was removed in v8. See [Migrating to Mibo v8](migration-to-v8.html) for the full v8 upgrade list.
+
+In v6 and v7, every retired module carried `[<Obsolete>]` and still compiled, allowing gradual migration one level at a time.
 
 One rule covers every migration in this page: **the grid stores a 2D
 footprint, and everything vertical becomes data in the tile.**

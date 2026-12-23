@@ -259,12 +259,12 @@ Paint is data. A body resolves to `Op` values: `Fill`, `FillRect`, `Set`, `Borde
 ```fsharp
 match DocFlow.build (surface, src) with
 | Ok grid -> ...          // a CellGrid2D<Tile>, painted and query-ready
-| Error e -> printfn "%s" e
+| Error e -> printfn "%s" (MarkupError.format e)
 ```
 
-A layered document builds through `DocFlow.buildLayers` or `DocFlow.buildLayersXml`, which return one `BuiltLayer` per layer. `build` and `buildXml` keep their signatures: a document that resolves to two or more layers fails and names them.
+A layered document builds through `DocFlow.buildLayers` or `DocFlow.buildLayersXml`, which return one `BuiltLayer` per layer. `build` and `buildXml` keep their signatures: a document that resolves to two or more layers fails with `MarkupFailure.MultipleLayersForSingleBuild`.
 
-Emitter failures name the container, the child, and the channel: a gap mismatch, a bad slot, an unknown area, a mixed pack.
+All parse, resolve, and build functions return `Result<_, MarkupError>`. Match `err.Failure` on `MarkupFailure`, read `err.Location` for source coordinates, or call `MarkupError.format err` for a readable message.
 
 ## Keep the landmarks
 
@@ -275,7 +275,7 @@ open System.Collections.Immutable
 
 // Parse the text and resolve it against the game surface.
 let parseAndResolve
-  (parse: string -> Result<ImmutableArray<Node>, string>)
+  (parse: string -> Result<ImmutableArray<Node>, MarkupError>)
   (src: string)
   =
   parse src
@@ -287,13 +287,13 @@ let parseAndResolve
 let mapSize (src: string) (roots: ImmutableArray<Node>) =
   match Doc.findMapNode roots with
   | ValueSome node -> Doc.dimsOf(src, node)
-  | ValueNone -> Error "the document holds no map node"
+  | ValueNone -> Error(MarkupError.ofFailure MarkupFailure.MissingMap)
 
 // A document resolves to exactly one root item.
 let onlyRoot (items: Doc.Item<Tile>[]) =
   match items with
   | [| root |] -> Ok root
-  | many -> Error $"the document resolved to {many.Length} roots"
+  | many -> Error(MarkupError.ofFailure(MarkupFailure.MultipleMaps many.Length))
 
 // Paint the root onto a grid, keeping the landmarks.
 let paint (size: CellSize) (root: Doc.Item<Tile>) =
@@ -303,7 +303,7 @@ let paint (size: CellSize) (root: Doc.Item<Tile>) =
 // KDL: buildWithLandmarks Kdl.parse src
 // XML: buildWithLandmarks Xml.parse src
 let buildWithLandmarks
-  (parse: string -> Result<ImmutableArray<Node>, string>)
+  (parse: string -> Result<ImmutableArray<Node>, MarkupError>)
   (src: string)
   =
   parseAndResolve parse src
@@ -319,7 +319,7 @@ match buildWithLandmarks Kdl.parse src with
 | Ok struct (_, marks) ->
   Flow.taggedRects "plaza" marks        // every plaza, newest first
   Flow.isTag "plaza" { X = 3; Y = 4 } marks
-| Error e -> printfn "%s" e
+| Error e -> printfn "%s" (MarkupError.format e)
 ```
 
 Every element reports its rectangle through the tag channel, under its own name. `plaza` twice is two rectangles. The anonymous `plot` container reports under `plot`, so a document without named elements still answers what painted a cell. Nothing reports under `map`; its rectangle is the whole grid.

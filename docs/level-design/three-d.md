@@ -70,8 +70,9 @@ Code-first: `Flow.run` builds the grid. Scan it into an `Occupancy`.
 let struct (grid, marks) = Flow.run map myGrid
 
 let occupancy =
-  Occupancy.scan spanOf grid
-  |> Result.defaultWith failwith
+  match Occupancy.scan spanOf grid with
+  | Ok occ -> occ
+  | Error err -> failwith (OccupancyError.format err)
 ```
 
 Authored: build every layer in one call. Each `BuiltLayer` carries its grid, landmarks, and occupancy.
@@ -79,7 +80,7 @@ Authored: build every layer in one call. Each `BuiltLayer` carries its grid, lan
 ```fsharp
 match DocFlow.buildLayersXml(surface, source) with
 | Ok layers -> layers
-| Error reason -> failwith reason
+| Error err -> failwith (MarkupError.format err)
 ```
 
 `DocFlow.build` and `buildXml` return one grid and no occupancy. They refuse a document that places a spanning word. A document without layers builds as one layer named `main`.

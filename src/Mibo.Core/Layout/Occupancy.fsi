@@ -13,6 +13,28 @@ type InstanceSpan =
   /// same thing, so a computed span needs no special case.
   | One
 
+/// Typed failure returned by `Occupancy.scan` when a span cannot be placed on a grid.
+[<RequireQualifiedAccess>]
+type OccupancyError =
+  /// A square `Span` was placed on a hex grid.
+  | SpanRequiresSquare of at: CellPoint * span: InstanceSpan
+  /// A hex `Radius` was placed on a square grid.
+  | RadiusRequiresHex of at: CellPoint * span: InstanceSpan
+  /// A span covered fewer than one cell.
+  | EmptySpan of at: CellPoint * span: InstanceSpan
+  /// A span's bounding rectangle extended outside the grid.
+  | OutOfBounds of
+    at: CellPoint *
+    rect: CellRect *
+    gridWidth: int *
+    gridHeight: int
+  /// Two spans claimed the same cell.
+  | Overlap of at: CellPoint * other: CellPoint
+
+module OccupancyError =
+  /// Formats an `OccupancyError` as a human-readable diagnostic message.
+  val format: error: OccupancyError -> string
+
 /// The occupancy a build derives from a painted grid: the cell of every drawn
 /// instance, the rectangle each one covers, and which instance owns each cell.
 /// A plain cell owns itself; a spanning cell owns its whole rectangle.
@@ -54,7 +76,7 @@ module Occupancy =
   val scan:
     spanOf: ('T -> InstanceSpan) ->
     grid: CellGrid2D<'T> ->
-      Result<Occupancy, string>
+      Result<Occupancy, OccupancyError>
 
   /// An occupancy where every populated cell owns itself, built without
   /// consulting a span. For a map whose words never span.

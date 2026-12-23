@@ -284,6 +284,12 @@ type internal AgentServer =
   /// <summary>Whether at least one <c>GET /state</c> request is waiting for the next frame snapshot.</summary>
   member HasPendingState: bool
 
+  /// <summary>Number of <c>GET /state</c> requests currently waiting on the active pending state slot.</summary>
+  member PendingStateWaiterCount: int
+
+  /// <summary>Number of screenshot waiters currently queued.</summary>
+  member PendingScreenshotCount: int
+
   /// <summary>Completes waiting <c>GET /state</c> requests with one serialized state snapshot.</summary>
   member CompleteState: body: string * frame: int64 -> unit
 

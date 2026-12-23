@@ -111,14 +111,16 @@ Occupancy.identity grid            // an occupancy where each populated cell own
 
 Layers stack, so a plate in one layer and a decoration above it are legal. Two spans that meet in the same layer fail the build and name both cells.
 
+`Occupancy.scan` returns `Result<Occupancy, OccupancyError>`. Match the typed cases directly, or call `OccupancyError.format` for the diagnostic text.
+
 ## Rules
 
-1. `Span` needs both sides at least one; `Radius` needs `r >= 0`. Otherwise: `the span at (x,y) spans nothing`.
-2. `Span` and `Radius` must match the grid geometry. `One` is legal on both. Otherwise: `Span spans need a square grid; (x,y) is hex`, and the twin.
-3. Only `set` places a spanning word. An area statement paints every cell of its box, so one instance has no single place to stand: `the word 'slab' spans 6x4, so only set may place it`.
-4. A span stays inside the grid: `the span at (x,y) covers past the grid edge`.
-5. Two spans do not overlap: `the span at (x,y) overlaps the span at (ax,ay)`.
-6. An element's extent follows the span it places. A style `w=`/`h=` or a declared `element ... w= h=` that disagrees fails and names the element and both sizes.
+1. `Span` needs both sides at least one; `Radius` needs `r >= 0`. Fails with `OccupancyError.EmptySpan` (`the span at (x,y) spans nothing`).
+2. `Span` and `Radius` must match the grid geometry. `One` is legal on both. Fails with `OccupancyError.SpanRequiresSquare` or `OccupancyError.RadiusRequiresHex` (`Span spans need a square grid; (x,y) is hex`, and the twin).
+3. Only `set` places a spanning word. An area statement paints every cell of its box, so one instance has no single place to stand. Fails with `MarkupFailure.SpanningWordInArea` (`the word 'slab' spans 6x4, so only set may place it`).
+4. A span stays inside the grid. Fails with `OccupancyError.OutOfBounds` (`the span at (x,y) covers past the grid edge`).
+5. Two spans do not overlap. Fails with `OccupancyError.Overlap` (`the span at (x,y) overlaps the span at (ax,ay)`).
+6. An element's extent follows the span it places. A style `w=`/`h=` or a declared `element ... w= h=` that disagrees fails with `MarkupFailure.ElementExtentMismatch`.
 
 ## Rectangles
 

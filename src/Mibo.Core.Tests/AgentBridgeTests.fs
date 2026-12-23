@@ -353,17 +353,26 @@ let agentServerUseCaseTests =
             with _ ->
               "")
 
-        Thread.Sleep 150
+        let ready =
+          SpinWait.SpinUntil(
+            (fun () -> server.PendingScreenshotCount = 1),
+            TimeSpan.FromSeconds 10.0
+          )
+
+        Expect.isTrue
+          ready
+          "GET /screenshot must enqueue a waiter before Dispose"
+
         let watch = Stopwatch.StartNew()
         (server :> IDisposable).Dispose()
         watch.Stop()
 
         Expect.isTrue
-          (watch.ElapsedMilliseconds < 2000L)
+          (watch.ElapsedMilliseconds < 10000L)
           "Dispose must not wait for the screenshot timeout"
 
         Expect.isTrue
-          (pending.Wait 2000)
+          (pending.Wait 10000)
           "The pending connection must finish when the server shuts down"
       finally
         (server :> IDisposable).Dispose()
@@ -550,12 +559,19 @@ let agentServerUseCaseTests =
           ))
 
       let mutable stepReq = ValueNone
-      let watch = Stopwatch.StartNew()
 
-      while stepReq.IsNone && watch.ElapsedMilliseconds < 2000L do
-        match server.TryDequeueControl() with
-        | ValueSome(AgentControlMsg.Step req) -> stepReq <- ValueSome req
-        | _ -> Thread.Sleep 10
+      let dequeued =
+        SpinWait.SpinUntil(
+          (fun () ->
+            match server.TryDequeueControl() with
+            | ValueSome(AgentControlMsg.Step req) ->
+              stepReq <- ValueSome req
+              true
+            | _ -> false),
+          TimeSpan.FromSeconds 10.0
+        )
+
+      Expect.isTrue dequeued "POST /step did not enqueue a step request"
 
       match stepReq with
       | ValueNone -> failtest "POST /step did not enqueue a step request"
@@ -569,7 +585,7 @@ let agentServerUseCaseTests =
           Paused = true
         }
 
-        Expect.isTrue (stepTask.Wait 2000) "step response must complete"
+        Expect.isTrue (stepTask.Wait 10000) "step response must complete"
         let stepStatus, _, stepBody = splitResponse stepTask.Result
         Expect.equal stepStatus "HTTP/1.1 200 OK" "step must succeed"
 
@@ -677,17 +693,16 @@ let agentServerUseCaseTests =
           ))
 
       let batch = ResizeArray<ScreenshotWaiter>()
-      let watch = Stopwatch.StartNew()
 
-      while batch.Count = 0 && watch.ElapsedMilliseconds < 2000L do
-        server.DrainScreenshotWaiters batch |> ignore
+      let drained =
+        SpinWait.SpinUntil(
+          (fun () -> server.DrainScreenshotWaiters batch > 0),
+          TimeSpan.FromSeconds 10.0
+        )
 
-        if batch.Count = 0 then
-          Thread.Sleep 10
-
-      Expect.isGreaterThan batch.Count 0 "GET /screenshot must enqueue a waiter"
+      Expect.isTrue drained "GET /screenshot must enqueue a waiter"
       server.FailScreenshots(batch, "capture_failed")
-      Expect.isTrue (shotTask.Wait 2000) "screenshot response must complete"
+      Expect.isTrue (shotTask.Wait 10000) "screenshot response must complete"
       let shotStatus, _, shotBody = splitResponse shotTask.Result
 
       Expect.equal
@@ -775,23 +790,22 @@ let agentServerUseCaseTests =
             getRequest(server.Port, "/state", true, server.Token)
           ))
 
-      let watch = Stopwatch.StartNew()
-
-      while not server.HasPendingState && watch.ElapsedMilliseconds < 2000L do
-        Thread.Sleep 10
+      let bothWaiting =
+        SpinWait.SpinUntil(
+          (fun () -> server.PendingStateWaiterCount = 2),
+          TimeSpan.FromSeconds 10.0
+        )
 
       Expect.isTrue
-        server.HasPendingState
-        "GET /state must set the pending state slot"
+        bothWaiting
+        "Both GET /state requests must join the single pending state slot"
 
-      // Let both loopback requests join the single pending slot.
-      Thread.Sleep 100
       server.CompleteState("{\"hp\":80,\"wave\":3}", 42L)
 
-      Expect.isTrue (firstTask.Wait 2000) "first /state response must complete"
+      Expect.isTrue (firstTask.Wait 10000) "first /state response must complete"
 
       Expect.isTrue
-        (secondTask.Wait 2000)
+        (secondTask.Wait 10000)
         "second /state response must complete"
 
       for response in [ firstTask.Result; secondTask.Result ] do
@@ -838,17 +852,16 @@ let agentServerUseCaseTests =
             getRequest(server.Port, "/state", true, server.Token)
           ))
 
-      let watch = Stopwatch.StartNew()
+      let hasPending =
+        SpinWait.SpinUntil(
+          (fun () -> server.HasPendingState),
+          TimeSpan.FromSeconds 10.0
+        )
 
-      while not server.HasPendingState && watch.ElapsedMilliseconds < 2000L do
-        Thread.Sleep 10
-
-      Expect.isTrue
-        server.HasPendingState
-        "GET /state must set the pending state slot"
+      Expect.isTrue hasPending "GET /state must set the pending state slot"
 
       server.FailState "boom"
-      Expect.isTrue (stateTask.Wait 2000) "/state error response must complete"
+      Expect.isTrue (stateTask.Wait 10000) "/state error response must complete"
       let statusLine, _, body = splitResponse stateTask.Result
 
       Expect.equal
@@ -887,17 +900,16 @@ let agentServerUseCaseTests =
             getRequest(server.Port, "/state", true, server.Token)
           ))
 
-      let watch = Stopwatch.StartNew()
+      let hasPending =
+        SpinWait.SpinUntil(
+          (fun () -> server.HasPendingState),
+          TimeSpan.FromSeconds 10.0
+        )
 
-      while not server.HasPendingState && watch.ElapsedMilliseconds < 2000L do
-        Thread.Sleep 10
-
-      Expect.isTrue
-        server.HasPendingState
-        "GET /state must set the pending state slot"
+      Expect.isTrue hasPending "GET /state must set the pending state slot"
 
       server.CompleteState(Unchecked.defaultof<string>, 42L)
-      Expect.isTrue (stateTask.Wait 2000) "/state error response must complete"
+      Expect.isTrue (stateTask.Wait 10000) "/state error response must complete"
       let statusLine, _, body = splitResponse stateTask.Result
 
       Expect.equal

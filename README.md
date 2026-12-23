@@ -29,7 +29,7 @@ Mibo aims to solve 80/20 of use cases for enabling developers to focus on game l
   - Escape hatches for custom GPU work
 - **Camera** helpers with screen-to-world, orbit, and ray casting
 - **Layout**: 2D procedural level layout. One `CellGrid2D` for squares and hexes, authored with the Flow DSL (grid template areas, flexbox rows and columns, docks, landmark queries)
-- **3D levels**: authored as 2D grids with per-column height; the retired `Layout3D` voxel family still compiles with obsolete warnings (see `docs/migration-to-v6.md`)
+- **3D levels**: authored as 2D grids with per-column height (the legacy `Layout3D` voxel family was removed in v8; see `docs/migration-to-v6.md`)
 - **Animation** — sprite sheet slicing, `AnimatedSprite` state machines, and grid-based animation definitions
 - **Mibo.Adaptive** — a pull-based incremental computation library for tight-loop workloads: `CVal`/`AVal` roots and projections plus adaptive sets, maps, and lists with element-level deltas, allocation-free in steady state. The Mibo integration (`AdaptiveProgram`/`AdaptiveHeadless` and the windowed hosts) is experimental.
 - **Input Mapper** — Listen to raw input and map it to semantic actions
@@ -59,7 +59,7 @@ MVU games reference `Mibo.Raylib.Mvu` or `Mibo.MonoGame.Mvu`; adaptive games ref
 
 Prerequisites:
 
-- **.NET SDK 8** or later
+- **.NET SDK 11** (`11.0.101` or later 11.x) to build from source; shipped libraries target `net10.0`
 - A working OpenGL setup
 
 ```bash

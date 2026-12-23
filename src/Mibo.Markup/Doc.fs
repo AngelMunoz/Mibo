@@ -176,12 +176,26 @@ module Doc =
   /// element only.
   let at(src: string, n: Node) : string = Markup.at src n.Position
 
+  let private errAt
+    (src: string)
+    (n: Node)
+    (failure: MarkupFailure)
+    : MarkupError =
+    MarkupError.atLocation (at(src, n)) failure
+
+  let private failAt
+    (src: string)
+    (n: Node)
+    (failure: MarkupFailure)
+    : Result<'T, MarkupError> =
+    Error(errAt src n failure)
+
   /// The value one node states for one property name, or `ValueNone`.
   /// A name stated twice fails here: KDL accepts a repeated name, and
   /// the readers disagreed on which one won.
   let private propOf
     (src: string, n: Node, name: string)
-    : Result<Arg voption, string> =
+    : Result<Arg voption, MarkupError> =
     let mutable slot = ValueNone
     let mutable twice = false
 
@@ -193,15 +207,14 @@ module Doc =
           twice <- true
 
     if twice then
-      Error
-        $"`{n.Kind}` states the property '{name}' more than once{at(src, n)}"
+      failAt src n (MarkupFailure.DuplicateProperty(n.Kind, name))
     else
       Ok slot
 
   /// Fails when a node states any property name more than once. The
   /// cascade kept the last value and the scalar readers kept the first,
   /// so a repeat says nothing about which one the author meant.
-  let noRepeatedProps(src: string, n: Node) : Result<unit, string> =
+  let noRepeatedProps(src: string, n: Node) : Result<unit, MarkupError> =
     let seen = HashSet<string>(StringComparer.Ordinal)
     let mutable twice = ValueNone
 
@@ -211,17 +224,16 @@ module Doc =
 
     match twice with
     | ValueSome name ->
-      Error
-        $"`{n.Kind}` states the property '{name}' more than once{at(src, n)}"
+      failAt src n (MarkupFailure.DuplicateProperty(n.Kind, name))
     | ValueNone -> Ok()
 
   /// Reads one whole-number scalar by name first (the XML channel),
   /// then by positional index (the KDL channel).
   let wantInt
     (src: string, n: Node, name: string, i: int)
-    : Result<int, string> =
-    let bad why =
-      Error $"`{n.Kind}` wants a whole number for '{name}', {why}{at(src, n)}"
+    : Result<int, MarkupError> =
+    let bad got =
+      failAt src n (MarkupFailure.ExpectedWholeNumber(n.Kind, name, got))
 
     match propOf(src, n, name) with
     | Error e -> Error e
@@ -229,18 +241,18 @@ module Doc =
       if i >= 0 && i < n.Args.Length then
         match n.Args[i] with
         | Number v -> Ok v
-        | Decimal _ -> bad "not a decimal"
-        | Word w -> bad $"got '{w}'"
+        | Decimal _ -> bad None
+        | Word w -> bad(Some w)
       else
-        Error $"'{n.Kind}' wants '{name}'{at(src, n)}"
+        failAt src n (MarkupFailure.MissingArg(n.Kind, name))
     | Ok(ValueSome(Number v)) -> Ok v
-    | Ok(ValueSome(Decimal _)) -> bad "not a decimal"
-    | Ok(ValueSome(Word w)) -> bad $"got '{w}'"
+    | Ok(ValueSome(Decimal _)) -> bad None
+    | Ok(ValueSome(Word w)) -> bad(Some w)
 
   /// Reads one word scalar by name first, then by positional index.
   let wantWord
     (src: string, n: Node, name: string, i: int)
-    : Result<string, string> =
+    : Result<string, MarkupError> =
     let read(arg: Arg) : string voption =
       match arg with
       | Word w -> ValueSome w
@@ -253,13 +265,13 @@ module Doc =
       if i >= 0 && i < n.Args.Length then
         match read n.Args[i] with
         | ValueSome w -> Ok w
-        | ValueNone -> Error $"'{n.Kind}' wants '{name}'{at(src, n)}"
+        | ValueNone -> failAt src n (MarkupFailure.MissingArg(n.Kind, name))
       else
-        Error $"'{n.Kind}' wants '{name}'{at(src, n)}"
+        failAt src n (MarkupFailure.MissingArg(n.Kind, name))
     | Ok(ValueSome arg) ->
       match read arg with
       | ValueSome w -> Ok w
-      | ValueNone -> Error $"'{n.Kind}' wants '{name}'{at(src, n)}"
+      | ValueNone -> failAt src n (MarkupFailure.MissingArg(n.Kind, name))
 
   /// Reads one align word — `start`, `center`, `end`, `stretch` — into
   /// its `Align`; anything else is `ValueNone`.
@@ -370,24 +382,21 @@ module Doc =
   /// shape or an unknown property name is a positioned error.
   let applyProp
     (src: string, n: Node, s: Style, p: Prop)
-    : Result<Style, string> =
-    let bad v =
-      Error $"property '{p.Name}' {v}{at(src, n)}"
-
+    : Result<Style, MarkupError> =
     let inline num() =
       match p.Value with
       | Number v -> Ok v
-      | _ -> bad "wants a number"
+      | _ -> failAt src n (MarkupFailure.PropertyExpectsNumber p.Name)
 
     let inline wrd() =
       match p.Value with
       | Word w -> Ok w
-      | _ -> bad "wants a word"
+      | _ -> failAt src n (MarkupFailure.PropertyExpectsWord p.Name)
 
     let inline axisOf w =
       match axisWord w with
       | ValueSome a -> Ok a
-      | ValueNone -> bad $"wants start, center, end or stretch, got '{w}'"
+      | ValueNone -> failAt src n (MarkupFailure.PropertyExpectsAxis(p.Name, w))
 
     let inline both w =
       match axisWord w with
@@ -397,15 +406,14 @@ module Doc =
               PlaceH = ValueSome a
               PlaceV = ValueSome a
         }
-      | ValueNone ->
-        bad $"wants an axis word (start, center, end, stretch), got '{w}'"
+      | ValueNone -> failAt src n (MarkupFailure.PropertyExpectsAxis(p.Name, w))
 
     let inline packOf w =
       match w with
       | "stack" -> Ok { s with Pack = ValueSome Stack }
       | "flow" -> Ok { s with Pack = ValueSome Flow }
       | "scatter" -> Ok { s with Pack = ValueSome Scatter }
-      | _ -> bad $"wants stack, flow or scatter, got '{w}'"
+      | _ -> failAt src n (MarkupFailure.PropertyExpectsPack(p.Name, w))
 
     match p.Name with
     | "w" ->
@@ -475,17 +483,15 @@ module Doc =
     // are the container's own: a rule that states one would do nothing
     | "cols"
     | "rows"
-    | "areas" ->
-      Error
-        $"a style rule cannot state '{p.Name}': cols, rows and areas belong to the container{at(src, n)}"
-    | _ -> Error $"unknown property '{p.Name}'{at(src, n)}"
+    | "areas" -> failAt src n (MarkupFailure.StyleListProperty p.Name)
+    | _ -> failAt src n (MarkupFailure.UnknownProperty p.Name)
 
   /// Merges a node's inline properties over a base style, in document
   /// order; the first bad property fails with its position. A name
   /// stated twice fails before any of them applies.
   let styleOfProps
     (src: string, n: Node, baseStyle: Style)
-    : Result<Style, string> =
+    : Result<Style, MarkupError> =
     noRepeatedProps(src, n)
     |> Result.bind(fun () ->
       n.Props
@@ -510,13 +516,13 @@ module Doc =
   /// number there and as a word in KDL; both spell one list.
   let private listPropOf
     (src: string, n: Node, name: string)
-    : Result<string voption, string> =
+    : Result<string voption, MarkupError> =
     match propOf(src, n, name) with
     | Error e -> Error e
     | Ok ValueNone -> Ok ValueNone
     | Ok(ValueSome(Word w)) ->
       if String.IsNullOrWhiteSpace w then
-        Error $"`{n.Kind}` states an empty '{name}'{at(src, n)}"
+        failAt src n (MarkupFailure.EmptyListProperty(n.Kind, name))
       else
         Ok(ValueSome w)
     | Ok(ValueSome(Number v)) -> Ok(ValueSome(string v))
@@ -533,7 +539,7 @@ module Doc =
   /// of the container, and no document needs one yet.
   let tracksOf
     (src: string, n: Node, name: string)
-    : Result<Track[] voption, string> =
+    : Result<Track[] voption, MarkupError> =
     match listPropOf(src, n, name) with
     | Error e -> Error e
     | Ok ValueNone -> Ok ValueNone
@@ -557,7 +563,7 @@ module Doc =
           tracks.Add(Weight(float32 v))
           i <- i + 1
         | true, _ ->
-          failed <- ValueSome $"track ratios must be positive{at(src, n)}"
+          failed <- ValueSome(errAt src n MarkupFailure.NonPositiveTrackRatio)
         | _ ->
           match token with
           | "auto" ->
@@ -576,11 +582,8 @@ module Doc =
                i <- i + 2
              | _ ->
                failed <-
-                 ValueSome $"a fixed track wants a positive number{at(src, n)}")
-          | w ->
-            failed <-
-              ValueSome
-                $"a track wants a ratio, 'fixed n' or 'auto', got '{w}'{at(src, n)}"
+                 ValueSome(errAt src n MarkupFailure.NonPositiveFixedTrack))
+          | w -> failed <- ValueSome(errAt src n (MarkupFailure.InvalidTrack w))
 
       match failed with
       | ValueSome e -> Error e
@@ -590,7 +593,7 @@ module Doc =
   /// its rows of names. Rows split on `;`, names on spaces and tabs. A
   /// row with no name is an authoring slip, not an empty row: it would
   /// shift every row below it in the template.
-  let areasOf(src: string, n: Node) : Result<string[][] voption, string> =
+  let areasOf(src: string, n: Node) : Result<string[][] voption, MarkupError> =
     match listPropOf(src, n, "areas") with
     | Error e -> Error e
     | Ok ValueNone -> Ok ValueNone
@@ -603,9 +606,7 @@ module Doc =
           let names = tokensOf row
 
           if names.Length = 0 then
-            failed <-
-              ValueSome
-                $"in '{n.Kind}': an area row needs at least one name{at(src, n)}"
+            failed <- ValueSome(errAt src n (MarkupFailure.EmptyAreaRow n.Kind))
           else
             rows.Add names
 
@@ -657,7 +658,7 @@ module Doc =
   /// order. Leftovers of either kind are errors.
   let resolveOp
     (surface: Surface<'T>, src: string, n: Node)
-    : Result<Op<'T>, string> =
+    : Result<Op<'T>, MarkupError> =
     let named = Dictionary<string, Arg>()
 
     for p in n.Props do
@@ -677,27 +678,25 @@ module Doc =
           ValueNone
 
     let missing slot =
-      Error $"'{n.Kind}' wants '{slot}'{at(src, n)}"
+      failAt src n (MarkupFailure.MissingArg(n.Kind, slot))
 
     let takeInt slot =
       match take slot with
       | ValueSome(Number v) -> Ok v
       | ValueSome(Decimal _) ->
-        Error $"`{n.Kind}` wants a whole number for '{slot}'{at(src, n)}"
+        failAt src n (MarkupFailure.ExpectedWholeNumber(n.Kind, slot, None))
       | ValueSome(Word w) ->
-        Error
-          $"`{n.Kind}` wants a whole number for '{slot}', got '{w}'{at(src, n)}"
+        failAt src n (MarkupFailure.ExpectedWholeNumber(n.Kind, slot, Some w))
       | ValueNone -> missing slot
 
-    let takeWordCell slot : Result<struct (string * 'T), string> =
+    let takeWordCell slot : Result<struct (string * 'T), MarkupError> =
       match take slot with
       | ValueSome(Word w) ->
         (match surface.Words.TryGetValue w with
          | true, cell -> Ok(struct (w, cell))
          | false, _ ->
-           Error
-             $"`{n.Kind}` wants a cell word for '{slot}', got '{w}'{at(src, n)}")
-      | _ -> Error $"`{n.Kind}` wants a cell word for '{slot}'{at(src, n)}"
+           failAt src n (MarkupFailure.ExpectedCellWord(n.Kind, slot, Some w)))
+      | _ -> failAt src n (MarkupFailure.ExpectedCellWord(n.Kind, slot, None))
 
     let takeCell slot =
       takeWordCell slot |> Result.map(fun struct (_, cell) -> cell)
@@ -710,8 +709,7 @@ module Doc =
       |> Result.bind(fun struct (word, cell) ->
         spanningOf surface cell
         |> ValueOption.map(fun span ->
-          Error
-            $"the word '{word}' spans {Occupancy.describe span}, so only set may place it{at(src, n)}")
+          failAt src n (MarkupFailure.SpanningWordInArea(word, span)))
         |> ValueOption.defaultValue(Ok cell))
 
     let takeKernel slot =
@@ -720,8 +718,8 @@ module Doc =
         if surface.Kernels.ContainsKey w then
           Ok w
         else
-          Error $"unknown kernel '{w}'{at(src, n)}"
-      | _ -> Error $"`{n.Kind}` wants a kernel name for '{slot}'{at(src, n)}"
+          failAt src n (MarkupFailure.UnknownKernel w)
+      | _ -> failAt src n (MarkupFailure.ExpectedKernelName(n.Kind, slot))
 
     let takeAlign slot =
       match take slot with
@@ -729,9 +727,8 @@ module Doc =
         (match axisWord w with
          | ValueSome a -> Ok a
          | ValueNone ->
-           Error
-             $"'{n.Kind}' wants an axis word (start, center, end, stretch) for '{slot}', got '{w}'{at(src, n)}")
-      | _ -> Error $"'{n.Kind}' wants an axis word for '{slot}'{at(src, n)}"
+           failAt src n (MarkupFailure.ExpectedAxisWord(n.Kind, slot, Some w)))
+      | _ -> failAt src n (MarkupFailure.ExpectedAxisWord(n.Kind, slot, None))
 
     /// Reads the four rect slots in order; the first failure wins.
     /// Four mutable locals — no intermediate collection for four values.
@@ -763,7 +760,7 @@ module Doc =
 
     let noLeftovers allowed =
       if positional.Count > 0 then
-        Error $"'{n.Kind}' has {positional.Count} extra argument(s){at(src, n)}"
+        failAt src n (MarkupFailure.ExtraArgs(n.Kind, positional.Count))
       else
         // one pass over the named keys; `allowed` is an array so the
         // membership test allocates nothing
@@ -774,7 +771,7 @@ module Doc =
             extra <- ValueSome k
 
         match extra with
-        | ValueSome k -> Error $"'{n.Kind}' has no argument '{k}'{at(src, n)}"
+        | ValueSome k -> failAt src n (MarkupFailure.UnknownOpArg(n.Kind, k))
         | ValueNone -> Ok()
 
     let rectOf(x: int, y: int, w: int, h: int) : CellRect = {
@@ -803,17 +800,14 @@ module Doc =
     /// The span a `set` states, written into the cell. A word carries the span
     /// it declares; a statement may size it instead, which needs a surface
     /// that can write one, and both sides of the box.
-    let statedSpan (word: string) (cell: 'T) : Result<'T, string> =
+    let statedSpan (word: string) (cell: 'T) : Result<'T, MarkupError> =
       match named.ContainsKey "spanX", named.ContainsKey "spanZ" with
       | false, false -> Ok cell
       | true, false
-      | false, true ->
-        Error $"'set' states a span with both spanX and spanZ{at(src, n)}"
+      | false, true -> failAt src n MarkupFailure.IncompleteSpan
       | true, true ->
         match surface.WithSpan with
-        | ValueNone ->
-          Error
-            $"the surface cannot state a span, so '{word}' keeps its own{at(src, n)}"
+        | ValueNone -> failAt src n (MarkupFailure.SurfaceCannotStateSpan word)
         | ValueSome withSpan ->
           takeInt "spanX"
           |> Result.bind(fun across ->
@@ -821,13 +815,11 @@ module Doc =
             |> Result.bind(fun deep ->
               match across, deep with
               | _ when across < 1 || deep < 1 ->
-                Error
-                  $"a span covers at least one cell: got spanX={across} spanZ={deep}{at(src, n)}"
+                failAt src n (MarkupFailure.NonPositiveSpan(across, deep))
               | _ ->
                 match spanningOf surface cell with
                 | ValueSome(Radius _) ->
-                  Error
-                    $"the word '{word}' is a hex span, so spanX and spanZ cannot size it{at(src, n)}"
+                  failAt src n (MarkupFailure.HexSpanCannotUseSpanXZ word)
                 | _ -> Ok(withSpan cell (Span(across, deep)))))
 
     let setStatement() =
@@ -850,11 +842,9 @@ module Doc =
         || named.ContainsKey "vplace"
 
       if mixedSpelling then
-        Error
-          $"'set' takes one spelling per axis: halign/hplace, valign/vplace{at(src, n)}"
+        failAt src n MarkupFailure.SetDuplicateAxisSpelling
       elif coords && anchored then
-        Error
-          $"'set' places by x= y= coordinates or by alignment, not both{at(src, n)}"
+        failAt src n MarkupFailure.SetMixedPlacement
       elif coords then
         takeInt "x"
         |> Result.bind(fun x ->
@@ -887,8 +877,7 @@ module Doc =
         |> Result.bind(fun cell ->
           checkedOp [| "cell" |] (Op.Set(ValueNone, Start, Start, cell)))
       else
-        Error
-          $"'set' wants x= y= coordinates, hplace= vplace= alignment, or a cell to anchor{at(src, n)}"
+        failAt src n MarkupFailure.SetMissingPlacement
 
     let borderStatement() =
       if usesRectArea then
@@ -934,14 +923,13 @@ module Doc =
     | "generate" -> generateStatement()
     // a layer body is not a statement: an `element` declaration that
     // holds one would paint nothing, so it fails where it is written
-    | "layer" ->
-      Error $"`layer` is legal only directly under the map{at(src, n)}"
-    | _ -> Error $"unknown statement '{n.Kind}'{at(src, n)}"
+    | "layer" -> failAt src n MarkupFailure.InvalidLayerPlacement
+    | _ -> failAt src n (MarkupFailure.UnknownStatement n.Kind)
 
   /// `resolveOp` behind the one-property-per-node rule.
   let private opOf
     (surface: Surface<'T>, src: string, n: Node)
-    : Result<Op<'T>, string> =
+    : Result<Op<'T>, MarkupError> =
     noRepeatedProps(src, n) |> Result.bind(fun () -> resolveOp(surface, src, n))
 
   // ── The interpreter ──────────────────────────────────────────
@@ -1058,27 +1046,37 @@ module Doc =
     (style: Style)
     (declExtent: CellSize voption)
     (body: Op<'T>[])
-    : Result<unit, string> =
+    : Result<unit, MarkupError> =
     if not(placesSpan surface body) then
       Ok()
     else
       match measureOps surface body with
       | ValueNone -> Ok()
       | ValueSome extent ->
-        let axis (verb: string) (stated: int) (actual: int) (side: string) =
+        let axis
+          (isStyleSize: bool)
+          (isHorizontal: bool)
+          (stated: int)
+          (actual: int)
+          =
           if stated > 0 && stated <> actual then
-            Error
-              $"the element '{name}' {verb} {stated}, but the span in its body covers {actual} cells {side}{at(src, n)}"
+            failAt
+              src
+              n
+              (MarkupFailure.ElementExtentMismatch(
+                name,
+                stated,
+                actual,
+                isStyleSize,
+                isHorizontal
+              ))
           else
             Ok()
 
-        axis "states w=" (wOf style.Size) extent.W "across"
-        |> Result.bind(fun () ->
-          axis "states h=" (hOf style.Size) extent.H "deep")
-        |> Result.bind(fun () ->
-          axis "declares w=" (wOf declExtent) extent.W "across")
-        |> Result.bind(fun () ->
-          axis "declares h=" (hOf declExtent) extent.H "deep")
+        axis true true (wOf style.Size) extent.W
+        |> Result.bind(fun () -> axis true false (hOf style.Size) extent.H)
+        |> Result.bind(fun () -> axis false true (wOf declExtent) extent.W)
+        |> Result.bind(fun () -> axis false false (hOf declExtent) extent.H)
 
   // ── Measurement ──────────────────────────────────────────────
 
@@ -1132,7 +1130,7 @@ module Doc =
   /// iterates.
   let expandNodes
     (src: string, nodes: ImmutableArray<Node>)
-    : Result<Node[], string> =
+    : Result<Node[], MarkupError> =
     let out = ResizeArray<Node>()
     let mutable failed = ValueNone
 
@@ -1146,8 +1144,12 @@ module Doc =
                | Ok count ->
                  if count > 100000 then
                    failed <-
-                     ValueSome
-                       $"repeat count {count} is past the 100000 cap{at(src, n)}"
+                     ValueSome(
+                       errAt
+                         src
+                         n
+                         (MarkupFailure.RepeatCapExceeded(count, 100000))
+                     )
                  else
                    // one cap check per child emission: the running total
                    // is what nesting multiplies, so it is what stops it
@@ -1156,8 +1158,12 @@ module Doc =
                    while i < count && failed.IsNone do
                      if out.Count > 100000 then
                        failed <-
-                         ValueSome
-                           $"the repeat expansion is past the 100000 node cap{at(src, n)}"
+                         ValueSome(
+                           errAt
+                             src
+                             n
+                             (MarkupFailure.RepeatExpansionExceeded 100000)
+                         )
                      else
                        go n.Children
 
@@ -1178,7 +1184,7 @@ module Doc =
   /// errors. The body resolves like any statement list.
   let collectTemplates
     (surface: Surface<'T>, src: string, roots: ImmutableArray<Node>)
-    : Result<Dictionary<string, ElementDecl<'T>>, string> =
+    : Result<Dictionary<string, ElementDecl<'T>>, MarkupError> =
     let defs = Dictionary<string, ElementDecl<'T>>()
     let mutable failed = ValueNone
 
@@ -1210,26 +1216,26 @@ module Doc =
         for p in n.Props do
           if failed.IsNone && p.Name <> "w" && p.Name <> "h" then
             failed <-
-              ValueSome
-                $"an element definition takes w= and h= only, got '{p.Name}'{at(src, n)}"
+              ValueSome(errAt src n (MarkupFailure.ElementTakesSizeOnly p.Name))
 
       if failed.IsNone && n.Args.Length > next then
         failed <-
-          ValueSome
-            $"'element' has {n.Args.Length - next} extra argument(s){at(src, n)}"
+          ValueSome(
+            errAt
+              src
+              n
+              (MarkupFailure.ExtraArgs("element", n.Args.Length - next))
+          )
 
       if failed.IsNone then
         let asInt (name: string) (v: Arg voption) =
           match v with
           | ValueSome(Number v) -> Ok v
           | ValueSome(Decimal _) ->
-            Error
-              $"an element definition's {name}= wants a whole number{at(src, n)}"
+            failAt src n (MarkupFailure.InvalidElementSize(name, None))
           | ValueSome(Word w) ->
-            Error
-              $"an element definition's {name}= wants a whole number, got '{w}'{at(src, n)}"
-          | ValueNone ->
-            Error $"an element definition needs w= and h= together{at(src, n)}"
+            failAt src n (MarkupFailure.InvalidElementSize(name, Some w))
+          | ValueNone -> failAt src n MarkupFailure.ElementNeedsBothDimensions
 
         match wArg, hArg with
         | ValueNone, ValueNone -> ValueNone
@@ -1253,8 +1259,9 @@ module Doc =
              let extent =
                if reservedNames.Contains name then
                  failed <-
-                   ValueSome
-                     $"'{name}' is a name the markup vocabulary owns, so an element cannot take it{at(src, n)}"
+                   ValueSome(
+                     errAt src n (MarkupFailure.ReservedElementName name)
+                   )
 
                  ValueNone
                else
@@ -1275,12 +1282,17 @@ module Doc =
                   if failed.IsNone then
                     if defs.ContainsKey name then
                       failed <-
-                        ValueSome
-                          $"the element '{name}' is defined twice{at(src, n)}"
+                        ValueSome(
+                          errAt src n (MarkupFailure.DuplicateElement name)
+                        )
                     elif surface.Elements.ContainsKey name then
                       failed <-
-                        ValueSome
-                          $"the element '{name}' collides with the game's surface element of that name{at(src, n)}"
+                        ValueSome(
+                          errAt
+                            src
+                            n
+                            (MarkupFailure.SurfaceElementCollision name)
+                        )
                     else
                       defs[name] <- {
                         Name = name
@@ -1288,8 +1300,7 @@ module Doc =
                         Body = body.ToArray()
                       })
            | ValueNone ->
-             failed <-
-               ValueSome $"an element definition needs a name{at(src, n)}")
+             failed <- ValueSome(errAt src n MarkupFailure.MissingElementName))
         else
           for c in n.Children do
             go c
@@ -1311,7 +1322,7 @@ module Doc =
   /// name as a word argument and never carries the property.
   let collectStyles
     (src: string, roots: ImmutableArray<Node>)
-    : Result<Dictionary<string, Style>, string> =
+    : Result<Dictionary<string, Style>, MarkupError> =
     let rules = Dictionary<string, Style>()
     let mutable failed = ValueNone
 
@@ -1355,7 +1366,7 @@ module Doc =
   /// (`layer ground { ... }`), the `name` property in XML
   /// (`<layer name="ground">`). A layer carries nothing else, so any
   /// other argument or property fails with its position.
-  let layerNameOf(src: string, n: Node) : Result<string, string> =
+  let layerNameOf(src: string, n: Node) : Result<string, MarkupError> =
     let asWord(arg: Arg) : string =
       match arg with
       | Word w -> w
@@ -1380,18 +1391,14 @@ module Doc =
       |> Seq.length
 
     if extraArgs > 0 then
-      Error
-        $"a layer takes one name and nothing else: {extraArgs} extra argument(s){at(src, n)}"
+      failAt src n (MarkupFailure.LayerExtraArgs extraArgs)
     elif extraProps > 0 then
-      Error
-        $"a layer takes one name and nothing else: {extraProps} extra property(ies){at(src, n)}"
+      failAt src n (MarkupFailure.LayerExtraProps extraProps)
     else
       match named with
       | ValueSome arg -> Ok(asWord arg)
       | ValueNone when n.Args.Length = 1 -> Ok(asWord n.Args[0])
-      | ValueNone ->
-        Error
-          $"a layer needs a name: a word argument, or the 'name' property{at(src, n)}"
+      | ValueNone -> failAt src n MarkupFailure.MissingLayerName
 
   /// A layer must paint something. `element` and `style` declarations are
   /// leaves the collectors already read, so on their own they leave the
@@ -1413,17 +1420,16 @@ module Doc =
     (src: string)
     (seen: ResizeArray<string> voption)
     (c: Node)
-    : Result<struct (Node * string voption), string> =
+    : Result<struct (Node * string voption), MarkupError> =
     match seen with
-    | ValueNone ->
-      Error $"`layer` is legal only directly under the map{at(src, c)}"
+    | ValueNone -> failAt src c MarkupFailure.InvalidLayerPlacement
     | ValueSome names ->
       layerNameOf(src, c)
       |> Result.bind(fun name ->
         if names.Contains name then
-          Error $"layer '{name}' is declared twice{at(src, c)}"
+          failAt src c (MarkupFailure.DuplicateLayer name)
         elif not(hasContent c) then
-          Error $"layer '{name}' holds no statements or children{at(src, c)}"
+          failAt src c (MarkupFailure.EmptyLayer name)
         else
           names.Add name
 
@@ -1455,7 +1461,7 @@ module Doc =
       styles: Dictionary<string, Style>,
       name: string,
       n: Node
-    ) : Result<Item<'T>, string> =
+    ) : Result<Item<'T>, MarkupError> =
     match expandNodes(src, n.Children) with
     | Error e -> Error e
     | Ok children ->
@@ -1494,8 +1500,12 @@ module Doc =
         for row in areas do
           if failed.IsNone && row.Length > colCount then
             failed <-
-              ValueSome
-                $"in the '{name}' container: an area row has {row.Length} names but {colCount} column(s){at(src, n)}"
+              ValueSome(
+                errAt
+                  src
+                  n
+                  (MarkupFailure.AreaRowTooWide(name, row.Length, colCount))
+              )
 
       let styleNode = {
         n with
@@ -1527,16 +1537,8 @@ module Doc =
         for c in children do
           if failed.IsNone then
             if isListProp c.Kind then
-              // tracks and templates are the container's own properties
-              let example =
-                if c.Kind = "areas" then
-                  "areas=\"road woods; road lake\""
-                else
-                  $"{c.Kind}=\"auto fixed 3\""
-
               failed <-
-                ValueSome
-                  $"'{c.Kind}' is a property of the container: state it as {example}{at(src, c)}"
+                ValueSome(errAt src c (MarkupFailure.ListPropAsChild c.Kind))
             elif c.Kind = "element" || c.Kind = "style" then
               () // declarations, already collected
             elif c.Kind = "layer" then
@@ -1557,7 +1559,8 @@ module Doc =
               if known then
                 itemNodes.Add struct (c, ValueNone)
               else
-                failed <- ValueSome $"unknown element '{c.Kind}'{at(src, c)}"
+                failed <-
+                  ValueSome(errAt src c (MarkupFailure.UnknownElement c.Kind))
 
         match failed with
         | ValueSome e -> Error e
@@ -1649,8 +1652,7 @@ module Doc =
                 let gap = style.Gap |> ValueOption.defaultValue { W = 0; H = 0 }
 
                 if pack = Flow && gap.W <> gap.H then
-                  Error
-                    $"the '{name}' grid takes one gap for both axes; gapx= and gapy= differ{at(src, n)}"
+                  failAt src n (MarkupFailure.GridGapMismatch name)
                 elif pack = Stack then
                   Ok()
                 else
@@ -1663,8 +1665,15 @@ module Doc =
 
                     if c.Style.At.IsSome then
                       err <-
-                        ValueSome
-                          $"in the '{name}' container: the child '{c.Name}' uses x= and y= exact placement, which works in the stack pack; a flow or scatter child places by area, slot, or the pack rule{at(src, n)}"
+                        ValueSome(
+                          errAt
+                            src
+                            n
+                            (MarkupFailure.ExactPlacementOutsideStack(
+                              name,
+                              c.Name
+                            ))
+                        )
                     elif pack = Flow then
                       let cs = csOf c.Style.Span
                       let rs = rsOf c.Style.Span
@@ -1673,46 +1682,110 @@ module Doc =
                       | ValueSome areaName ->
                         if not(hasArea areaName) then
                           err <-
-                            ValueSome
-                              $"in the '{name}' grid: no area named '{areaName}' in the declared areas{at(src, n)}"
+                            ValueSome(
+                              errAt
+                                src
+                                n
+                                (MarkupFailure.UnknownArea(name, areaName))
+                            )
                         elif c.Style.Col.IsSome || c.Style.Row.IsSome then
                           err <-
-                            ValueSome
-                              $"in the '{name}' grid: a child places by area= or by col=/row=, not both ('{areaName}'){at(src, n)}"
+                            ValueSome(
+                              errAt
+                                src
+                                n
+                                (MarkupFailure.AreaMixedWithCoordinates(
+                                  name,
+                                  areaName
+                                ))
+                            )
                         elif c.Style.Span.IsSome then
                           err <-
-                            ValueSome
-                              $"in the '{name}' grid: an area child fills its whole area; colspan=/rowspan= needs col= or row={at(src, n)}"
+                            ValueSome(
+                              errAt src n (MarkupFailure.AreaWithSpan name)
+                            )
                       | ValueNone ->
                         (match c.Style.Col, c.Style.Row with
                          | ValueSome col, ValueSome row ->
                            if col < 0 || row < 0 || cs < 1 || rs < 1 then
                              err <-
-                               ValueSome
-                                 $"in the '{name}' grid: slot placement wants non-negative col=/row= and spans of at least one (got col {col}, row {row}, colspan {cs}, rowspan {rs}){at(src, n)}"
+                               ValueSome(
+                                 errAt
+                                   src
+                                   n
+                                   (MarkupFailure.InvalidSlot(
+                                     name,
+                                     Some col,
+                                     Some row,
+                                     cs,
+                                     rs
+                                   ))
+                               )
                            elif col + cs > colCount then
                              err <-
-                               ValueSome
-                                 $"in the '{name}' grid: col {col} with span {cs} runs past the {colCount} declared cols{at(src, n)}"
+                               ValueSome(
+                                 errAt
+                                   src
+                                   n
+                                   (MarkupFailure.SlotOutOfRange(
+                                     name,
+                                     col,
+                                     cs,
+                                     colCount
+                                   ))
+                               )
                          | ValueSome col, ValueNone ->
                            if col < 0 || cs < 1 || rs < 1 then
                              err <-
-                               ValueSome
-                                 $"in the '{name}' grid: slot placement wants non-negative col= and spans of at least one (got col {col}, colspan {cs}, rowspan {rs}){at(src, n)}"
+                               ValueSome(
+                                 errAt
+                                   src
+                                   n
+                                   (MarkupFailure.InvalidSlot(
+                                     name,
+                                     Some col,
+                                     None,
+                                     cs,
+                                     rs
+                                   ))
+                               )
                            elif col + cs > colCount then
                              err <-
-                               ValueSome
-                                 $"in the '{name}' grid: col {col} with span {cs} runs past the {colCount} declared cols{at(src, n)}"
+                               ValueSome(
+                                 errAt
+                                   src
+                                   n
+                                   (MarkupFailure.SlotOutOfRange(
+                                     name,
+                                     col,
+                                     cs,
+                                     colCount
+                                   ))
+                               )
                          | ValueNone, ValueSome row ->
                            if row < 0 || cs < 1 || rs < 1 then
                              err <-
-                               ValueSome
-                                 $"in the '{name}' grid: slot placement wants non-negative row= and spans of at least one (got row {row}, colspan {cs}, rowspan {rs}){at(src, n)}"
+                               ValueSome(
+                                 errAt
+                                   src
+                                   n
+                                   (MarkupFailure.InvalidSlot(
+                                     name,
+                                     None,
+                                     Some row,
+                                     cs,
+                                     rs
+                                   ))
+                               )
                          | ValueNone, ValueNone ->
                            if c.Style.Span.IsSome then
                              err <-
-                               ValueSome
-                                 $"in the '{name}' grid: a flow child takes the next free cell; colspan=/rowspan= needs col= or row={at(src, n)}")
+                               ValueSome(
+                                 errAt
+                                   src
+                                   n
+                                   (MarkupFailure.FlowChildWithSpan name)
+                               ))
 
                     i <- i + 1
 
@@ -1779,7 +1852,7 @@ module Doc =
   /// across and 20 down instead of failing on a mixed document. A
   /// doubled dimension, leftover args, and zero or negative dimensions
   /// fail with a position.
-  let dimsOf(src: string, n: Node) : Result<CellSize, string> =
+  let dimsOf(src: string, n: Node) : Result<CellSize, MarkupError> =
     let mutable w = ValueNone
     let mutable h = ValueNone
     let mutable failed = ValueNone
@@ -1795,13 +1868,17 @@ module Doc =
            | ValueNone -> w <- ValueSome p.Value
            | ValueSome _ ->
              failed <-
-               ValueSome $"`{n.Kind}` defines 'w' more than once{at(src, n)}")
+               ValueSome(
+                 errAt src n (MarkupFailure.DuplicateMapDimension(n.Kind, "w"))
+               ))
         | "h" ->
           (match h with
            | ValueNone -> h <- ValueSome p.Value
            | ValueSome _ ->
              failed <-
-               ValueSome $"`{n.Kind}` defines 'h' more than once{at(src, n)}")
+               ValueSome(
+                 errAt src n (MarkupFailure.DuplicateMapDimension(n.Kind, "h"))
+               ))
         | _ -> ()
 
     match failed with
@@ -1827,16 +1904,16 @@ module Doc =
         match v with
         | ValueSome(Number v) -> Ok v
         | ValueSome(Decimal _) ->
-          Error
-            $"`{n.Kind}` wants a whole number for '{slot}', not a decimal{at(src, n)}"
+          failAt src n (MarkupFailure.ExpectedWholeNumber(n.Kind, slot, None))
         | ValueSome(Word word) ->
-          Error
-            $"`{n.Kind}` wants a whole number for '{slot}', got '{word}'{at(src, n)}"
-        | ValueNone -> Error $"'{n.Kind}' wants '{slot}'{at(src, n)}"
+          failAt
+            src
+            n
+            (MarkupFailure.ExpectedWholeNumber(n.Kind, slot, Some word))
+        | ValueNone -> failAt src n (MarkupFailure.MissingArg(n.Kind, slot))
 
       if next < n.Args.Length then
-        Error
-          $"'{n.Kind}' has {n.Args.Length - next} extra argument(s){at(src, n)}"
+        failAt src n (MarkupFailure.ExtraArgs(n.Kind, n.Args.Length - next))
       else
         (match asInt("w", w) with
          | Error e -> Error e
@@ -1847,17 +1924,17 @@ module Doc =
               if wv > 0 && hv > 0 then
                 Ok { W = wv; H = hv }
               else
-                Error $"map dimensions must be positive{at(src, n)}"))
+                failAt src n MarkupFailure.NonPositiveMapDimensions))
 
   /// Game-declared element bodies never pass through statement
   /// resolution, so their kernel references and their area words get
   /// checked here: a typo, or a spanning word that an area statement
   /// cannot place, must fail the build rather than vanish at render.
-  let validateSurface(surface: Surface<'T>) : Result<unit, string> =
-    let areaSpan (decl: ElementDecl<'T>) (cell: 'T) : string voption =
+  let validateSurface(surface: Surface<'T>) : Result<unit, MarkupError> =
+    let areaSpan (decl: ElementDecl<'T>) (cell: 'T) : MarkupFailure voption =
       spanningOf surface cell
       |> ValueOption.map(fun span ->
-        $"the element '{decl.Name}' paints an area with a word that spans {Occupancy.describe span}; only set may place a spanning word")
+        MarkupFailure.SurfaceElementSpanInArea(decl.Name, span))
 
     let bad =
       surface.Elements.Values
@@ -1868,8 +1945,9 @@ module Doc =
           | Op.Generate(kernelName, _) when
             not(surface.Kernels.ContainsKey kernelName)
             ->
-            Some
-              $"the element '{decl.Name}' references the unknown kernel '{kernelName}'"
+            Some(
+              MarkupFailure.SurfaceElementUnknownKernel(decl.Name, kernelName)
+            )
           | Op.Fill cell
           | Op.FillRect(_, cell)
           | Op.Border(_, cell) -> areaSpan decl cell |> ValueOption.toOption
@@ -1885,11 +1963,10 @@ module Doc =
     let reserved =
       surface.Elements.Keys
       |> Seq.tryFind(reservedNames.Contains)
-      |> Option.map(fun name ->
-        $"the surface element '{name}' uses a name the markup vocabulary owns")
+      |> Option.map MarkupFailure.SurfaceElementReservedName
 
     match reserved |> Option.orElse bad with
-    | Some e -> Error e
+    | Some failure -> Error(MarkupError.ofFailure failure)
     | None -> Ok()
 
   /// Templates expand, words resolve, style merges. Errors carry line
@@ -1914,7 +1991,7 @@ module Doc =
     (surface: Surface<'T>)
     (src: string)
     (roots: ImmutableArray<Node>)
-    : Result<Item<'T>[], string> =
+    : Result<Item<'T>[], MarkupError> =
     let mutable strayRoot = ValueNone
     let mutable mapRoots = 0
 
@@ -1929,9 +2006,7 @@ module Doc =
       | Error e -> Error e
       | Ok styles ->
         match findMapNode roots with
-        | ValueNone ->
-          Error
-            "the document needs a map node with two dimensions: `map 36 20`, `map w=36 h=20`, or one of each"
+        | ValueNone -> Error(MarkupError.ofFailure MarkupFailure.MissingMap)
         | ValueSome mapNode ->
           dimsOf(src, mapNode)
           |> Result.bind(fun _ ->
@@ -1939,11 +2014,9 @@ module Doc =
             |> Result.map(fun root -> [| root |]))
 
     match strayRoot, mapRoots with
-    | ValueSome n, _ ->
-      Error
-        $"'{n.Kind}' is not a root node: a document holds one map and its element and style declarations{at(src, n)}"
+    | ValueSome n, _ -> failAt src n (MarkupFailure.InvalidRootNode n.Kind)
     | ValueNone, m when m > 1 ->
-      Error $"the document holds {m} map nodes; one document is one map"
+      Error(MarkupError.ofFailure(MarkupFailure.MultipleMaps m))
     | ValueNone, _ ->
       validateSurface surface
       |> Result.bind(fun () -> collectTemplates(surface, src, roots))

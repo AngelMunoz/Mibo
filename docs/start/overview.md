@@ -44,6 +44,7 @@ holds the signatures.
 | Build a 3D map (height and spans) | [3D from 2D](../level-design/three-d.html) |
 | Draw a grid with instancing | [GPU Instancing](../graphics3d/instancing.html) |
 | Use hex grids | [Hex Grids](../level-design/hex.html) |
+| Upgrade from v7 to v8 | [Migrating to Mibo v8](../migration-to-v8.html) |
 | Move off the retired grids | [Migrating to Mibo v6](../migration-to-v6.html) |
 
 ## Older docs
