@@ -182,40 +182,81 @@ module CellGrid2D =
     : struct (int * int * int * int) =
     match grid.Geometry with
     | CellGeometry.Square ->
-      let sx = max 0 ((left - int grid.Origin.X) / int grid.CellSize.X)
+      if grid.CellSize.X <= 0.0f || grid.CellSize.Y <= 0.0f then
+        struct (0, -1, 0, -1)
+      else
+        let sx =
+          max
+            0
+            (int(
+              System.MathF.Floor(
+                (float32 left - grid.Origin.X) / grid.CellSize.X
+              )
+            ))
 
-      let sy = max 0 ((top - int grid.Origin.Y) / int grid.CellSize.Y)
+        let sy =
+          max
+            0
+            (int(
+              System.MathF.Floor(
+                (float32 top - grid.Origin.Y) / grid.CellSize.Y
+              )
+            ))
 
-      let ex =
-        min (grid.Width - 1) ((right - int grid.Origin.X) / int grid.CellSize.X)
+        let ex =
+          min
+            (grid.Width - 1)
+            (int(
+              System.MathF.Floor(
+                (float32 right - grid.Origin.X) / grid.CellSize.X
+              )
+            ))
 
-      let ey =
-        min
-          (grid.Height - 1)
-          ((bottom - int grid.Origin.Y) / int grid.CellSize.Y)
+        let ey =
+          min
+            (grid.Height - 1)
+            (int(
+              System.MathF.Floor(
+                (float32 bottom - grid.Origin.Y) / grid.CellSize.Y
+              )
+            ))
 
-      struct (sx, ex, sy, ey)
+        struct (sx, ex, sy, ey)
     | CellGeometry.Hex orientation ->
       let hexW = grid.CellSize.X
       let hexH = grid.CellSize.Y
-      let l = float32 left - grid.Origin.X
-      let r = float32 right - grid.Origin.X
-      let t = float32 top - grid.Origin.Y
-      let b = float32 bottom - grid.Origin.Y
 
-      match orientation with
-      | PointyTop ->
-        let sx = max 0 (int(l / hexW) - 1)
-        let ex = min (grid.Width - 1) (int(r / hexW) + 1)
-        let sy = max 0 (int(t / (hexH * 0.75f)) - 1)
-        let ey = min (grid.Height - 1) (int(b / (hexH * 0.75f)) + 1)
-        struct (sx, ex, sy, ey)
-      | FlatTop ->
-        let sx = max 0 (int(l / (hexW * 0.75f)) - 1)
-        let ex = min (grid.Width - 1) (int(r / (hexW * 0.75f)) + 1)
-        let sy = max 0 (int(t / hexH) - 1)
-        let ey = min (grid.Height - 1) (int(b / hexH) + 1)
-        struct (sx, ex, sy, ey)
+      if hexW <= 0.0f || hexH <= 0.0f then
+        struct (0, -1, 0, -1)
+      else
+        let l = float32 left - grid.Origin.X
+        let r = float32 right - grid.Origin.X
+        let t = float32 top - grid.Origin.Y
+        let b = float32 bottom - grid.Origin.Y
+
+        match orientation with
+        | PointyTop ->
+          let sx = max 0 (int(System.MathF.Floor(l / hexW)) - 1)
+          let ex = min (grid.Width - 1) (int(System.MathF.Floor(r / hexW)) + 1)
+          let sy = max 0 (int(System.MathF.Floor(t / (hexH * 0.75f))) - 1)
+
+          let ey =
+            min
+              (grid.Height - 1)
+              (int(System.MathF.Floor(b / (hexH * 0.75f))) + 1)
+
+          struct (sx, ex, sy, ey)
+        | FlatTop ->
+          let sx = max 0 (int(System.MathF.Floor(l / (hexW * 0.75f))) - 1)
+
+          let ex =
+            min
+              (grid.Width - 1)
+              (int(System.MathF.Floor(r / (hexW * 0.75f))) + 1)
+
+          let sy = max 0 (int(System.MathF.Floor(t / hexH)) - 1)
+          let ey = min (grid.Height - 1) (int(System.MathF.Floor(b / hexH)) + 1)
+          struct (sx, ex, sy, ey)
 
   /// Iterates the cells that intersect a pixel rect, with orientation-aware
   /// culling for hex grids (every other row or column staggers, so the

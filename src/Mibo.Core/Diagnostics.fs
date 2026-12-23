@@ -124,7 +124,7 @@ type FrameProfiler(window: TimeSpan, canScreenshot: bool) as this =
     with get () = enabled
     and set value =
       if value && not enabled then
-        windowStart <- 0L
+        this.ResetWindow 0L
         lastFrameStamp <- 0L
 
       enabled <- value
@@ -179,6 +179,9 @@ type FrameProfiler(window: TimeSpan, canScreenshot: bool) as this =
             ValueNone
       }
 
+    this.ResetWindow now
+
+  member private _.ResetWindow(now: int64) =
     windowStart <- now
     windowFrames <- 0
     windowSimSteps <- 0

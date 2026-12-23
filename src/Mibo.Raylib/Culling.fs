@@ -100,14 +100,17 @@ type Frustum(viewProjection: Matrix4x4) =
   /// <summary>Tests whether the given <see cref="T:Mibo.Elmish.BoundingSphere"/> is contained within the frustum.</summary>
   member _.Contains(sphere: BoundingSphere) =
     let mutable result = ContainmentType.Contains
+    let mutable i = 0
 
-    for p in planes do
-      let dist = dot4 p sphere.Center
+    while result <> ContainmentType.Disjoint && i < planes.Length do
+      let dist = dot4 planes[i] sphere.Center
 
       if dist < -sphere.Radius then
         result <- ContainmentType.Disjoint
       elif abs dist < sphere.Radius then
         result <- ContainmentType.Intersects
+
+      i <- i + 1
 
     result
 

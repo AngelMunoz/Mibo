@@ -726,10 +726,10 @@ module Stamp =
 
     let x0 = min 0 dx
     let y0 = min 0 dy
-    let x1 = max dx (dx + stamp.W)
-    let y1 = max dy (dy + stamp.H)
-    let w = x1 - x0
-    let h = y1 - y0
+    let x1 = max 0 (dx + stamp.W)
+    let y1 = max 0 (dy + stamp.H)
+    let w = if stamp.W = 0 then 0 else x1 - x0
+    let h = if stamp.H = 0 then 0 else y1 - y0
 
     {
       W = w

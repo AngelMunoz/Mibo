@@ -261,9 +261,13 @@ module InputMapper =
 
       acc
 
-  let update
-    (state: InputMapperState<'Action>, pressed: Trigger[], released: Trigger[])
-    : ActionState<'Action> =
+  let private updateCore
+    (
+      state: InputMapperState<'Action>,
+      pressed: Trigger[],
+      released: Trigger[],
+      deriveEdgesFromHeld: bool
+    ) : ActionState<'Action> =
     let map = state.Map
 
     let lookup =
@@ -308,38 +312,47 @@ module InputMapper =
         for a in kv.Value do
           held.Add a |> ignore
 
-      match kv.Key with
-      | KeyCombo keys ->
-        let wasHeld =
-          match comboStates.TryGetValue keys with
-          | true, wasDown -> wasDown
-          | _ -> false
+      if not deriveEdgesFromHeld then
+        match kv.Key with
+        | KeyCombo keys ->
+          let wasHeld =
+            match comboStates.TryGetValue keys with
+            | true, wasDown -> wasDown
+            | _ -> false
 
-        comboStates.[keys] <- isDown
+          comboStates.[keys] <- isDown
 
-        if isDown && not wasHeld then
-          for a in kv.Value do
-            startIfNew a
-        elif not isDown && wasHeld then
-          for a in kv.Value do
-            releasedSet.Add a |> ignore
-      | _ -> ()
+          if isDown && not wasHeld then
+            for a in kv.Value do
+              startIfNew a
+          elif not isDown && wasHeld then
+            for a in kv.Value do
+              releasedSet.Add a |> ignore
+        | _ -> ()
 
-    for t in pressed do
-      match lookup.TryGetValue t with
-      | true, actions ->
-        for a in actions do
-          startIfNew a
-      | _ -> ()
+    if deriveEdgesFromHeld then
+      for a in held do
+        startIfNew a
 
-    for t in released do
-      match lookup.TryGetValue t with
-      | true, actions ->
-        for a in actions do
+      for a in prevHeld do
+        if not(held.Contains a) then
           releasedSet.Add a |> ignore
-      | _ -> ()
+    else
+      for t in pressed do
+        match lookup.TryGetValue t with
+        | true, actions ->
+          for a in actions do
+            startIfNew a
+        | _ -> ()
 
-    releasedSet.ExceptWith(held)
+      for t in released do
+        match lookup.TryGetValue t with
+        | true, actions ->
+          for a in actions do
+            releasedSet.Add a |> ignore
+        | _ -> ()
+
+      releasedSet.ExceptWith(held)
 
     let next = {
       Held = toSet held
@@ -353,6 +366,11 @@ module InputMapper =
     state.HeldScratch <- prevHeld
     state.State <- next
     next
+
+  let update
+    (state: InputMapperState<'Action>, pressed: Trigger[], released: Trigger[])
+    : ActionState<'Action> =
+    updateCore(state, pressed, released, false)
 
   let createState
     (input: IInput, initialMap: InputMap<'Action>)
@@ -432,5 +450,6 @@ module InputMapper =
         member _.CurrentState = state.State
 
         member _.Update() =
-          update(state, Array.empty<Trigger>, Array.empty<Trigger>) |> ignore
+          updateCore(state, Array.empty<Trigger>, Array.empty<Trigger>, true)
+          |> ignore
     }

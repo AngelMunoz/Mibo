@@ -1615,7 +1615,113 @@ module Doc =
           match failed with
           | ValueSome e -> Error e
           | ValueNone ->
+            let resolvedChildren = items.ToArray()
+
+            let hasArea(areaName: string) =
+              let mutable found = false
+              let mutable r = 0
+
+              while not found && r < areas.Length do
+                let row = areas[r]
+                let mutable c = 0
+
+                while not found && c < row.Length do
+                  if row[c] = areaName then
+                    found <- true
+
+                  c <- c + 1
+
+                r <- r + 1
+
+              found
+
+            let checkLayout() =
+              if resolvedChildren.Length = 0 then
+                Ok()
+              else
+                let impliedPack =
+                  if cols.Length > 0 || rows.Length > 0 || areas.Length > 0 then
+                    Flow
+                  else
+                    Stack
+
+                let pack = style.Pack |> ValueOption.defaultValue impliedPack
+                let gap = style.Gap |> ValueOption.defaultValue { W = 0; H = 0 }
+
+                if pack = Flow && gap.W <> gap.H then
+                  Error
+                    $"the '{name}' grid takes one gap for both axes; gapx= and gapy= differ{at(src, n)}"
+                elif pack = Stack then
+                  Ok()
+                else
+                  let colCount = if cols.Length = 0 then 1 else cols.Length
+                  let mutable err = ValueNone
+                  let mutable i = 0
+
+                  while err.IsNone && i < resolvedChildren.Length do
+                    let c = resolvedChildren[i]
+
+                    if c.Style.At.IsSome then
+                      err <-
+                        ValueSome
+                          $"in the '{name}' container: the child '{c.Name}' uses x= and y= exact placement, which works in the stack pack; a flow or scatter child places by area, slot, or the pack rule{at(src, n)}"
+                    elif pack = Flow then
+                      let cs = csOf c.Style.Span
+                      let rs = rsOf c.Style.Span
+
+                      match c.Style.Area with
+                      | ValueSome areaName ->
+                        if not(hasArea areaName) then
+                          err <-
+                            ValueSome
+                              $"in the '{name}' grid: no area named '{areaName}' in the declared areas{at(src, n)}"
+                        elif c.Style.Col.IsSome || c.Style.Row.IsSome then
+                          err <-
+                            ValueSome
+                              $"in the '{name}' grid: a child places by area= or by col=/row=, not both ('{areaName}'){at(src, n)}"
+                        elif c.Style.Span.IsSome then
+                          err <-
+                            ValueSome
+                              $"in the '{name}' grid: an area child fills its whole area; colspan=/rowspan= needs col= or row={at(src, n)}"
+                      | ValueNone ->
+                        (match c.Style.Col, c.Style.Row with
+                         | ValueSome col, ValueSome row ->
+                           if col < 0 || row < 0 || cs < 1 || rs < 1 then
+                             err <-
+                               ValueSome
+                                 $"in the '{name}' grid: slot placement wants non-negative col=/row= and spans of at least one (got col {col}, row {row}, colspan {cs}, rowspan {rs}){at(src, n)}"
+                           elif col + cs > colCount then
+                             err <-
+                               ValueSome
+                                 $"in the '{name}' grid: col {col} with span {cs} runs past the {colCount} declared cols{at(src, n)}"
+                         | ValueSome col, ValueNone ->
+                           if col < 0 || cs < 1 || rs < 1 then
+                             err <-
+                               ValueSome
+                                 $"in the '{name}' grid: slot placement wants non-negative col= and spans of at least one (got col {col}, colspan {cs}, rowspan {rs}){at(src, n)}"
+                           elif col + cs > colCount then
+                             err <-
+                               ValueSome
+                                 $"in the '{name}' grid: col {col} with span {cs} runs past the {colCount} declared cols{at(src, n)}"
+                         | ValueNone, ValueSome row ->
+                           if row < 0 || cs < 1 || rs < 1 then
+                             err <-
+                               ValueSome
+                                 $"in the '{name}' grid: slot placement wants non-negative row= and spans of at least one (got row {row}, colspan {cs}, rowspan {rs}){at(src, n)}"
+                         | ValueNone, ValueNone ->
+                           if c.Style.Span.IsSome then
+                             err <-
+                               ValueSome
+                                 $"in the '{name}' grid: a flow child takes the next free cell; colspan=/rowspan= needs col= or row={at(src, n)}")
+
+                    i <- i + 1
+
+                  match err with
+                  | ValueSome e -> Error e
+                  | ValueNone -> Ok()
+
             checkSpanSize surface src n name style declExtent body
+            |> Result.bind checkLayout
             |> Result.map(fun () -> {
               Name = name
               Layer = ValueNone
@@ -1624,7 +1730,7 @@ module Doc =
               Cols = cols
               Rows = rows
               Areas = areas
-              Children = items.ToArray()
+              Children = resolvedChildren
             })
 
   // ── Entry ────────────────────────────────────────────────────

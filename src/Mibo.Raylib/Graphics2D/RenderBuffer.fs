@@ -27,6 +27,7 @@ type RenderBuffer2D
   let mutable count = 0
   let mutable clearCounter = 0
   let mutable postProcessCount = 0
+  let mutable disposed = false
 
   let getLayer(cmd: Command2D) =
     match cmd with
@@ -138,6 +139,22 @@ type RenderBuffer2D
   /// and population, before iteration.
   /// </summary>
   member _.Sort() = Array.Sort(keys, items, 0, count)
+
+  /// <summary>
+  /// Returns the rented backing arrays to <see cref="T:System.Buffers.ArrayPool`1"/>.
+  /// After disposal the buffer must not be used.
+  /// </summary>
+  member _.Dispose() =
+    if not disposed then
+      disposed <- true
+      ArrayPool<Command2D>.Shared.Return(items, clearArray = true)
+      ArrayPool<int64>.Shared.Return(keys)
+      items <- Array.empty
+      keys <- Array.empty
+      count <- 0
+
+  interface IDisposable with
+    member this.Dispose() = this.Dispose()
 
 
 // ─────────────────────────────────────────────────────────────────────────────

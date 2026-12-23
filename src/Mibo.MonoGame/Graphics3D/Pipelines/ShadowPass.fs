@@ -781,10 +781,12 @@ module internal ShadowPass =
       // part casts its OPAQUE instances (transparent tint instances defer).
       // Commands with no opaque part collect nothing at all.
       let count =
-        if isNull transforms then
+        if isNull transforms || isNull palettes || boneCount <= 0 then
           0
         else
-          min instanceCount transforms.Length
+          min
+            instanceCount
+            (min transforms.Length (palettes.Length / boneCount))
 
       if count > 0 then
         let struct (anyTransparentPart, anyOpaquePart, anyInvisiblePart) =
@@ -1047,7 +1049,11 @@ module internal ShadowPass =
         PbrUniforms.setMatrix shadowParams.MatModel draw.Transform
         PbrUniforms.setMatrix shadowParams.ViewProj viewProj
 
-        let boneCount = min draw.Bones.Length boneScratch.Length
+        let boneCount =
+          if isNull draw.Bones then
+            0
+          else
+            min draw.Bones.Length boneScratch.Length
 
         for i = 0 to boneCount - 1 do
           boneScratch[i] <- draw.Bones[i]

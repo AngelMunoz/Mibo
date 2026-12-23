@@ -129,6 +129,7 @@ type RenderBuffer<'Key, 'Cmd when 'Key: comparison>
   member _.Dispose() =
     if not disposed then
       disposed <- true
+      System.Array.Clear(items, 0, items.Length)
       System.Buffers.ArrayPool<struct ('Key * 'Cmd)>.Shared.Return items
 
   interface IDisposable with

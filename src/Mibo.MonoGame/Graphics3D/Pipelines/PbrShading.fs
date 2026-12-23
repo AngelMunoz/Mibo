@@ -854,7 +854,12 @@ module internal PbrShading =
 
         model.CopyAbsoluteBoneTransformsTo(res.BoneTransforms)
         let bonePaletteScratch = frame.BonePaletteScratch
-        let palCount = min bones.Length bonePaletteScratch.Length
+
+        let palCount =
+          if isNull bones then
+            0
+          else
+            min bones.Length bonePaletteScratch.Length
 
         for i = 0 to palCount - 1 do
           bonePaletteScratch[i] <- bones[i]
@@ -1562,7 +1567,11 @@ module internal PbrShading =
 
       match palette with
       | WholePalette bones ->
-        let palCount = min bones.Length bonePalette.Length
+        let palCount =
+          if isNull bones then
+            0
+          else
+            min bones.Length bonePalette.Length
 
         for i = 0 to palCount - 1 do
           bonePalette[i] <- bones[i]
@@ -1898,7 +1907,12 @@ module internal PbrShading =
     // out of range when staging per-instance rows.
     let transformCount = if isNull transforms then 0 else transforms.Length
     let paletteLen = if isNull palettes then 0 else palettes.Length
-    let count = min instanceCount transformCount
+
+    let count =
+      if boneCount > 0 then
+        min instanceCount (min transformCount (paletteLen / boneCount))
+      else
+        0
 
     if count > 0 && paletteLen > 0 && boneCount > 0 then
       // Per-instance fallback: OpenGL (no vertex texture fetch), DX12 skeletons
@@ -2685,7 +2699,12 @@ module internal PbrShading =
 
       model.CopyAbsoluteBoneTransformsTo(res.BoneTransforms)
       let bonePaletteScratch = frame.BonePaletteScratch
-      let palCount = min bones.Length bonePaletteScratch.Length
+
+      let palCount =
+        if isNull bones then
+          0
+        else
+          min bones.Length bonePaletteScratch.Length
 
       for i = 0 to palCount - 1 do
         bonePaletteScratch[i] <- bones[i]
@@ -2748,7 +2767,12 @@ module internal PbrShading =
 
       model.CopyAbsoluteBoneTransformsTo(res.BoneTransforms)
       let bonePaletteScratch = frame.BonePaletteScratch
-      let palCount = min bones.Length bonePaletteScratch.Length
+
+      let palCount =
+        if isNull bones then
+          0
+        else
+          min bones.Length bonePaletteScratch.Length
 
       for i = 0 to palCount - 1 do
         bonePaletteScratch[i] <- bones[i]

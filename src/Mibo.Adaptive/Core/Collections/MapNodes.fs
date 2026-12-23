@@ -65,9 +65,16 @@ type MapMapNode<'K, 'V, 'U when 'K: equality>
         snapshot[k] <- v
 
       this.Register()
-      Collections.loadMap mapping snapshot &state
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        Collections.loadMap mapping snapshot &state
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Data.Clear()
+        state.Journal.Clear()
+        reraise()
 
   interface IMapDeltaSink<'K, 'V> with
     member this.OnDeltas
@@ -158,9 +165,16 @@ type FilterMapNode<'K, 'V when 'K: equality>
         snapshot[k] <- v
 
       this.Register()
-      Collections.loadMap mapOpt snapshot &state
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        Collections.loadMap mapOpt snapshot &state
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Data.Clear()
+        state.Journal.Clear()
+        reraise()
 
   interface IMapDeltaSink<'K, 'V> with
     member this.OnDeltas
@@ -314,10 +328,19 @@ type Choose2MapNode<'K, 'V1, 'V2, 'V3 when 'K: equality>
         rightSnapshot[k] <- v
 
       this.Register()
-      Collections.loadChoose2 mapping leftSnapshot rightSnapshot &state
-      state.DepVersions[0] <- Collections.committedVersion left
-      state.DepVersions[1] <- Collections.committedVersion right
-      initialized <- true
+
+      try
+        Collections.loadChoose2 mapping leftSnapshot rightSnapshot &state
+        state.DepVersions[0] <- Collections.committedVersion left
+        state.DepVersions[1] <- Collections.committedVersion right
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Sides.Clear()
+        state.Out.Clear()
+        state.JournalL.Clear()
+        state.JournalR.Clear()
+        reraise()
 
   interface IAdaptiveMap<'K, 'V3> with
     member this.GetValue() =
@@ -443,12 +466,18 @@ type SetToMapNode<'K, 'V, 'T when 'K: equality and 'T: equality>
       let snapshot = HashSet<'T>(source.GetValue())
       this.Register()
 
-      for item in snapshot do
-        let (k, v) = toEntry item
-        state.Data[k] <- v
+      try
+        for item in snapshot do
+          let (k, v) = toEntry item
+          state.Data[k] <- v
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Data.Clear()
+        state.Journal.Clear()
+        reraise()
 
   interface ISetDeltaSink<'T> with
     member this.OnDeltas(adds: 'T[], addCnt: int, rems: 'T[], remCnt: int) =
@@ -651,19 +680,25 @@ type SetToMapKeepAllNode<'K, 'V, 'T when 'K: equality and 'T: equality>
       let snapshot = HashSet<'T>(source.GetValue())
       this.Register()
 
-      for item in snapshot do
-        let (k, v) = toEntry item
-        let mutable set = Unchecked.defaultof<HashSet<'V>>
+      try
+        for item in snapshot do
+          let (k, v) = toEntry item
+          let mutable set = Unchecked.defaultof<HashSet<'V>>
 
-        if state.Data.TryGetValue(k, &set) then
-          set.Add v |> ignore
-        else
-          let fresh = HashSet<'V>()
-          fresh.Add v |> ignore
-          state.Data[k] <- fresh
+          if state.Data.TryGetValue(k, &set) then
+            set.Add v |> ignore
+          else
+            let fresh = HashSet<'V>()
+            fresh.Add v |> ignore
+            state.Data[k] <- fresh
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Data.Clear()
+        state.Journal.Clear()
+        reraise()
 
   interface ISetDeltaSink<'T> with
     member this.OnDeltas(adds: 'T[], addCnt: int, rems: 'T[], remCnt: int) =
@@ -885,14 +920,21 @@ type MapToSetNode<'K, 'V, 'T when 'K: equality and 'T: equality>
 
       this.Register()
 
-      for KeyValue(k, v) in snapshot do
-        let t = select k v
-        state.Mirror[k] <- t
-        let struct (out2, _) = Collections.refAdd state.Out t
-        state.Out <- out2
+      try
+        for KeyValue(k, v) in snapshot do
+          let t = select k v
+          state.Mirror[k] <- t
+          let struct (out2, _) = Collections.refAdd state.Out t
+          state.Out <- out2
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Mirror.Clear()
+        state.Out <- RefCountedSet.Create()
+        state.Journal.Clear()
+        reraise()
 
   interface IMapDeltaSink<'K, 'V> with
     member this.OnDeltas
@@ -1557,13 +1599,24 @@ type MapUseMapNode<'K, 'V, 'W
       let snapshot = Dictionary<'K, 'V>(source.GetValue())
       this.Register()
 
-      for KeyValue(k, v) in snapshot do
-        let w = mapping k v
-        mapped[k] <- w
-        state.Data[k] <- w
+      try
+        for KeyValue(k, v) in snapshot do
+          let w = mapping k v
+          mapped[k] <- w
+          state.Data[k] <- w
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+
+        for KeyValue(_, w) in mapped do
+          w.Dispose()
+
+        mapped.Clear()
+        state.Data.Clear()
+        state.Journal.Clear()
+        reraise()
 
   member private this.Drain() =
     // Removals first: the keys are gone, their values are disposed.
@@ -2035,14 +2088,24 @@ type GroupByMapNode<'K, 'V, 'G when 'K: equality and 'G: equality>
       // Snapshot first, register between, then load (see ElementSetNode).
       let snapshot = Dictionary<'K, 'V>(source.GetValue())
       this.Register()
-      let mutable e = snapshot.GetEnumerator()
 
-      while e.MoveNext() do
-        let kvp = e.Current
-        this.ApplySet(kvp.Key, kvp.Value)
+      try
+        let mutable e = snapshot.GetEnumerator()
 
-      depVersion <- Collections.committedVersion source
-      initialized <- true
+        while e.MoveNext() do
+          let kvp = e.Current
+          this.ApplySet(kvp.Key, kvp.Value)
+
+        depVersion <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        groups.Clear()
+        output.Clear()
+        memberGroup.Clear()
+        out.Clear()
+        journal.Clear()
+        reraise()
 
   /// Apply the source journal: route every entry into its group's child.
   member private this.Drain() =

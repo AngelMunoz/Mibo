@@ -6941,3 +6941,171 @@ let ``collections of nodes round-trip``() =
     5,
     ((AMap.getValue(CMap.value m'))["x"] |> fun n -> AVal.getValue(CVal.value n))
   )
+
+type private TrackingDisposable(onDispose: unit -> unit) =
+  let mutable disposed = 0
+  member _.Disposed = disposed
+
+  interface IDisposable with
+    member _.Dispose() =
+      disposed <- disposed + 1
+      onDispose()
+
+[<Fact>]
+let ``FilterMapListNode rollback clears partial state and journal after throw``
+  ()
+  =
+  let src = CList.ofSeq [ 1; 2; 3 ]
+  let mutable first = true
+
+  let mapped =
+    CList.value src
+    |> AList.choose(fun x ->
+      if first && x = 2 then
+        first <- false
+        CList.append 4 src
+        failwith "boom"
+      else
+        Some(x * 10))
+
+  Assert.Throws<Exception>(fun () -> AList.toList mapped |> ignore) |> ignore
+  Assert.Equal<int list>([ 10; 20; 30; 40 ], AList.toList mapped)
+
+[<Fact>]
+let ``ElementListNode rollback clears journal after reentrant write and throw``
+  ()
+  =
+  let src = CList.ofSeq [ 1; 2 ]
+  let mutable first = true
+
+  let mapped =
+    CList.value src
+    |> AList.chooseA(fun x ->
+      if first && x = 2 then
+        first <- false
+        CList.append 3 src
+        failwith "boom"
+      else
+        AVal.constant(Some x))
+
+  Assert.Throws<Exception>(fun () -> AList.toList mapped |> ignore) |> ignore
+  Assert.Equal<int list>([ 1; 2; 3 ], AList.toList mapped)
+
+[<Fact>]
+let ``ElementMapNode and ElementSetNode rollback clear journal after reentrant write and throw``
+  ()
+  =
+  let srcMap = CMap.ofSeq [ "a", 1; "b", 2 ]
+  let mutable failMap = true
+
+  let mappedMap =
+    CMap.value srcMap
+    |> AMap.chooseA(fun _ v ->
+      if failMap && v = 2 then
+        failMap <- false
+        CMap.addOrUpdate "c" 3 srcMap
+        failwith "boom"
+      else
+        AVal.constant(Some v))
+
+  Assert.Throws<Exception>(fun () -> AMap.getValue mappedMap |> ignore)
+  |> ignore
+
+  Assert.Equal(3, (AMap.getValue mappedMap).Count)
+
+  let srcSet = CSet.ofSeq [ 1; 2 ]
+  let mutable failSet = true
+
+  let mappedSet =
+    CSet.value srcSet
+    |> ASet.chooseA(fun v ->
+      if failSet && v = 2 then
+        failSet <- false
+        CSet.add 3 srcSet
+        failwith "boom"
+      else
+        AVal.constant(Some v))
+
+  Assert.Throws<Exception>(fun () -> ASet.getValue mappedSet |> ignore)
+  |> ignore
+
+  Assert.Equal(3, (ASet.getValue mappedSet).Count)
+
+[<Fact>]
+let ``GroupByMapNode rollback clears partial groups and journal after throw``
+  ()
+  =
+  let src = CMap.ofSeq [ "a", 1; "b", 2 ]
+  let mutable first = true
+
+  let grouped =
+    CMap.value src
+    |> AMap.groupBy(fun _ v ->
+      if first && v = 2 then
+        first <- false
+        CMap.addOrUpdate "c" 3 src
+        failwith "boom"
+      else
+        v % 2)
+
+  Assert.Throws<Exception>(fun () -> AMap.getValue grouped |> ignore) |> ignore
+  let result = AMap.getValue grouped
+  Assert.Equal(2, result.Count)
+  Assert.Equal(2, (AMap.getValue result[1]).Count)
+  Assert.Equal(1, (AMap.getValue result[0]).Count)
+
+[<Fact>]
+let ``MapUse rollback disposes partial values before retry``() =
+  let mutable disposedCount = 0
+
+  let srcList = CList.ofSeq [ 1; 2 ]
+  let mutable failList = true
+
+  let dList, listNode =
+    CList.value srcList
+    |> AList.mapUse(fun x ->
+      if failList && x = 2 then
+        failList <- false
+        CList.append 3 srcList
+        failwith "boom"
+      else
+        new TrackingDisposable(fun () -> disposedCount <- disposedCount + 1))
+
+  use _dList = dList
+  Assert.Throws<Exception>(fun () -> AList.toList listNode |> ignore) |> ignore
+  Assert.Equal(1, disposedCount)
+  Assert.Equal(3, (AList.toList listNode).Length)
+
+  let srcMap = CMap.ofSeq [ "a", 1; "b", 2 ]
+  let mutable failMap = true
+
+  let dMap, mapNode =
+    CMap.value srcMap
+    |> AMap.mapUse(fun _ x ->
+      if failMap && x = 2 then
+        failMap <- false
+        failwith "boom"
+      else
+        new TrackingDisposable(fun () -> disposedCount <- disposedCount + 1))
+
+  use _dMap = dMap
+  Assert.Throws<Exception>(fun () -> AMap.getValue mapNode |> ignore) |> ignore
+  Assert.Equal(2, disposedCount)
+  Assert.Equal(2, (AMap.getValue mapNode).Count)
+
+  let srcSet = CSet.ofSeq [ 1; 2 ]
+  let mutable failSet = true
+
+  let dSet, setNode =
+    CSet.value srcSet
+    |> ASet.mapUse(fun x ->
+      if failSet && x = 2 then
+        failSet <- false
+        failwith "boom"
+      else
+        new TrackingDisposable(fun () -> disposedCount <- disposedCount + 1))
+
+  use _dSet = dSet
+  Assert.Throws<Exception>(fun () -> ASet.getValue setNode |> ignore) |> ignore
+  Assert.Equal(3, disposedCount)
+  Assert.Equal(2, (ASet.getValue setNode).Count)

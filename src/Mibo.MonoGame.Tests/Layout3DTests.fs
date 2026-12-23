@@ -259,11 +259,11 @@ let tests =
           "second part keeps its offsets inside the scope"
       | other -> failtest $"expected two DrawInstanced, got %A{other}"
 
-    testCase "ResetFrameBuffers returns group and folded snapshots to the pool"
+    testCase
+      "RenderInstanced rents snapshots on the buffer without retaining them on the context"
     <| fun _ ->
-      // EmitPartInstanced rents a folded copy for non-identity bones and
-      // tracks it in the snapshot pool; ResetFrameBuffers must return every
-      // tracked array (group snapshot + folds) to ArrayPool.
+      // EmitInstanced and EmitPartInstanced rent via buffer.RentMatrixArray so
+      // skipping ResetFrameBuffers does not leak ArrayPool arrays indefinitely.
       use buf = new RenderBuffer3D()
 
       let bone = Matrix.CreateTranslation(2f, 0f, 0f)
@@ -275,15 +275,13 @@ let tests =
 
       Expect.equal
         ctx.SnapshotPool.Count
-        2
-        "one group snapshot + one folded per-part snapshot tracked"
+        0
+        "snapshots are owned by the RenderBuffer3D, not retained on the context"
 
       ctx.ResetFrameBuffers()
+      buf.Clear()
 
-      Expect.equal
-        ctx.SnapshotPool.Count
-        0
-        "all snapshots returned to ArrayPool"
+      Expect.equal ctx.SnapshotPool.Count 0 "context snapshot pool stays empty"
 
     testCase "mixed keys interleave scopes correctly"
     <| fun _ ->

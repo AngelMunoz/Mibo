@@ -2754,5 +2754,18 @@ module AListSliceExtensions =
     /// </example>
     member this.GetSlice(start: int option, finish: int option) : alist<'T> =
       let s = defaultArg start 0
-      let f = defaultArg finish System.Int32.MaxValue
-      AList.sub s (max 0 (f - s + 1)) this
+
+      match finish with
+      | Some f ->
+        let len = int64 f - int64 s + 1L
+
+        let clamped =
+          if len <= 0L then
+            0
+          elif len > int64 System.Int32.MaxValue then
+            System.Int32.MaxValue
+          else
+            int len
+
+        AList.sub s clamped this
+      | None -> AList.sub s System.Int32.MaxValue this

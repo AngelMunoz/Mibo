@@ -109,7 +109,8 @@ type internal TransactionBuffer() =
     count <- 0
 
     match firstEx with
-    | Some e -> raise e
+    | Some e ->
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e).Throw()
     | None -> ()
 
   member _.Abort() =

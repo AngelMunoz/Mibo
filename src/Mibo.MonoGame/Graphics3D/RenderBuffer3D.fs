@@ -82,7 +82,14 @@ type RenderBuffer3D([<Struct>] ?capacity: int) =
   member _.ShadowCasterLightCount = shadowCasterLightCount
 
   /// <summary>Gets the command at the specified index.</summary>
-  member _.Item(i: int) = items[i]
+  member _.Item(i: int) =
+    if i < 0 || i >= count then
+      raise(
+        System.IndexOutOfRangeException
+          $"Index {i} out of range (Count = {count})."
+      )
+
+    items[i]
 
   /// <summary>Adds a render command to the buffer.</summary>
   member _.Add(cmd: Command3D) =

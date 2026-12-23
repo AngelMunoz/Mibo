@@ -610,7 +610,10 @@ type ForwardPipelineBase
         let transformCount = if isNull transforms then 0 else transforms.Length
 
         let paletteLen = if isNull palettes then 0 else palettes.Length
-        let count = min instanceCount transformCount
+
+        let maxByPalette = if boneCount > 0 then paletteLen / boneCount else 0
+
+        let count = min instanceCount (min transformCount maxByPalette)
 
         let allInvisible =
           match matOverride with
@@ -630,7 +633,7 @@ type ForwardPipelineBase
               palettes,
               matOverride,
               colors,
-              instanceCount,
+              count,
               boneCount,
               Opacity.SkinnedInstancedUnitFilter.All,
               Opacity.InstanceOpacityFilter.All,
@@ -673,7 +676,7 @@ type ForwardPipelineBase
                 palettes,
                 matOverride,
                 colors,
-                instanceCount,
+                count,
                 boneCount,
                 Opacity.SkinnedInstancedUnitFilter.All,
                 Opacity.InstanceOpacityFilter.All,
@@ -694,7 +697,7 @@ type ForwardPipelineBase
                   palettes,
                   matOverride,
                   colors,
-                  instanceCount,
+                  count,
                   boneCount,
                   Opacity.SkinnedInstancedUnitFilter.OpaqueOnly,
                   inlineInstanceFilter,
@@ -952,7 +955,21 @@ type ForwardPipelineBase
   member private this.handleDrawBillboardBatch
     (gd: GraphicsDevice, state: byref<ForwardState>, batch: BillboardBatch3D)
     =
-    let count = batch.Count
+    let count =
+      if
+        isNull batch.Textures
+        || batch.Textures.Length = 0
+        || isNull batch.Positions
+        || isNull batch.Sizes
+        || isNull batch.Colors
+      then
+        0
+      else
+        min
+          batch.Count
+          (min
+            batch.Positions.Length
+            (min batch.Sizes.Length batch.Colors.Length))
 
     if count <= 0 then
       ()

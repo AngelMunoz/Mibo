@@ -354,18 +354,16 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
 
   member internal this.EmitInstanced(buffer: RenderBuffer3D) =
     let groups = this.Storage
-    let snapshots = this.SnapshotPool
 
     for KeyValueV(_, struct (transforms, sample)) in groups do
       if transforms.Count > 0 then
         let count = transforms.Count
         let snapshot = ArrayPool<Matrix4x4>.Shared.Rent count
+        buffer.RegisterRentedArray snapshot
         let span = CollectionsMarshal.AsSpan transforms
 
         for i = 0 to count - 1 do
           snapshot[i] <- span[i]
-
-        snapshots.Add struct (snapshot, count)
 
         match this.PerMeshShaderResolver with
         | ValueNone ->
@@ -407,18 +405,16 @@ type InstancedRenderContext<'T, 'K when 'K: equality>
     (buffer: RenderBuffer3D, shaderForKey: 'K -> Raylib_cs.Shader voption)
     =
     let groups = this.Storage
-    let snapshots = this.SnapshotPool
 
     for KeyValueV(key, struct (transforms, sample)) in groups do
       if transforms.Count > 0 then
         let count = transforms.Count
         let snapshot = ArrayPool<Matrix4x4>.Shared.Rent count
+        buffer.RegisterRentedArray snapshot
         let span = CollectionsMarshal.AsSpan transforms
 
         for i = 0 to count - 1 do
           snapshot[i] <- span[i]
-
-        snapshots.Add struct (snapshot, count)
 
         let scope = shaderForKey key
 

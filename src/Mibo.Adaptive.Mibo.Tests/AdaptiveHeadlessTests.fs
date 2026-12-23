@@ -428,7 +428,8 @@ let adaptiveHeadlessTests =
       Expect.equal frame 5 "StepN should return the last forced frame"
       Expect.equal runner.Frame 5 "Runner frame should be the last frame"
 
-    testCase "StepN with count 0 returns the current frame"
+    testCase
+      "StepN with count 0 initializes and returns the frame without stepping"
     <| fun _ ->
       let struct (program, pos, _vel, _, _) = mkTestProgram()
       use runner = new AdaptiveHeadless<TestFrame>(program)
@@ -436,7 +437,10 @@ let adaptiveHeadlessTests =
       pos.Set(4.0f)
       let frame = runner.StepN(0, TimeSpan.FromMilliseconds(16.0))
 
-      Expect.equal frame.Position 0.0f "StepN(0) should not step"
+      Expect.equal
+        frame.Position
+        4.0f
+        "StepN(0) initializes the frame without running Update"
 
       Expect.floatClose
         Accuracy.medium

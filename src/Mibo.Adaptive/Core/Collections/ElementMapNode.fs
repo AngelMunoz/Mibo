@@ -52,22 +52,29 @@ type ElementMapNode<'K, 'V, 'U when 'K: equality>
       let snapshot = Dictionary<'K, 'V>(source.GetValue())
       this.Register()
 
-      for KeyValue(k, v) in snapshot do
-        let aval = mapping k v
-        // Version read BEFORE the force: a mid-force write leaves the
-        // stored version stale, so the next scan re-forces.
-        let preV = aval.Version
-        let newV = aval.GetValue()
-        let entry = ElementEntry(aval, preV, newV)
+      try
+        for KeyValue(k, v) in snapshot do
+          let aval = mapping k v
+          // Version read BEFORE the force: a mid-force write leaves the
+          // stored version stale, so the next scan re-forces.
+          let preV = aval.Version
+          let newV = aval.GetValue()
+          let entry = ElementEntry(aval, preV, newV)
 
-        match newV with
-        | ValueSome u -> state.Data[k] <- u
-        | ValueNone -> ()
+          match newV with
+          | ValueSome u -> state.Data[k] <- u
+          | ValueNone -> ()
 
-        cache[k] <- entry
+          cache[k] <- entry
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Data.Clear()
+        cache.Clear()
+        state.Journal.Clear()
+        reraise()
 
   /// Apply the source journal with cache maintenance: removed keys drop
   /// their cache entry (unregistered) and their output; set keys run the
@@ -419,20 +426,28 @@ type JoinMapNode<'K1, 'V1, 'K2, 'V2, 'U when 'K1: equality and 'K2: equality>
       // Snapshot first, register between, then load (see ElementSetNode).
       let snapshot = Dictionary<'K1, 'V1>(left.GetValue())
       this.Register()
-      let mutable e = snapshot.GetEnumerator()
 
-      while e.MoveNext() do
-        let kvp = e.Current
-        let entry = this.CreateEntry(kvp.Key, kvp.Value)
+      try
+        let mutable e = snapshot.GetEnumerator()
 
-        match entry.Last with
-        | ValueSome u -> state.Data[kvp.Key] <- u
-        | ValueNone -> ()
+        while e.MoveNext() do
+          let kvp = e.Current
+          let entry = this.CreateEntry(kvp.Key, kvp.Value)
 
-        cache[kvp.Key] <- entry
+          match entry.Last with
+          | ValueSome u -> state.Data[kvp.Key] <- u
+          | ValueNone -> ()
 
-      state.DepVersions[0] <- Collections.committedVersion left
-      initialized <- true
+          cache[kvp.Key] <- entry
+
+        state.DepVersions[0] <- Collections.committedVersion left
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Data.Clear()
+        cache.Clear()
+        state.Journal.Clear()
+        reraise()
 
   /// Apply the source journal with cache maintenance: removed keys drop
   /// their cache entry (and the right lookup dies with it); set keys swap

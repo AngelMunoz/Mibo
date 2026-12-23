@@ -54,13 +54,21 @@ module Opacity =
   let inline instanceCentroidDistanceSq
     (cameraPos: Vector3, transforms: Matrix[], count: int)
     =
-    let mutable acc = Vector3.Zero
+    if count <= 0 || isNull transforms then
+      0.0f
+    else
+      let safeCount = min count transforms.Length
 
-    for i = 0 to count - 1 do
-      acc <- acc + transforms[i].Translation
+      if safeCount <= 0 then
+        0.0f
+      else
+        let mutable acc = Vector3.Zero
 
-    let centroid = acc / float32 count
-    Vector3.DistanceSquared(cameraPos, centroid)
+        for i = 0 to safeCount - 1 do
+          acc <- acc + transforms[i].Translation
+
+        let centroid = acc / float32 safeCount
+        Vector3.DistanceSquared(cameraPos, centroid)
 
   /// <summary>
   /// Count-aware whole-batch probe: true when any of the first <paramref name="count"/>

@@ -198,8 +198,16 @@ module ShadowBiasConfig =
 type ShadowAtlas(config: ShadowAtlasConfig, biasConfig: ShadowBiasConfig) =
 
   do
+    if config.MaxCasters <= 0 then
+      failwithf "MaxCasters must be positive. Got %d." config.MaxCasters
+
+    if config.Resolution <= 0 then
+      failwithf "Resolution must be positive. Got %d." config.Resolution
+
     if
-      config.DirectionalAtlasRatio < 0.0f || config.DirectionalAtlasRatio > 1.0f
+      Single.IsNaN config.DirectionalAtlasRatio
+      || config.DirectionalAtlasRatio < 0.0f
+      || config.DirectionalAtlasRatio > 1.0f
     then
       failwithf
         "DirectionalAtlasRatio must be between 0.0 and 1.0. Got %f."

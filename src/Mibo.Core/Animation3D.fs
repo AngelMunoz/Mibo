@@ -284,7 +284,11 @@ module Animation3DState =
     : Animation3DState =
     if state.Finished && state.BlendTargetIndex < 0 then
       state
-    elif state.Clips.KeyFrameCounts.Length = 0 then
+    elif
+      state.Clips.KeyFrameCounts.Length = 0
+      || state.CurrentClipIndex < 0
+      || state.CurrentClipIndex >= state.Clips.KeyFrameCounts.Length
+    then
       state
     else
       let keyFrameCount = state.Clips.KeyFrameCounts[state.CurrentClipIndex]
@@ -312,7 +316,10 @@ module Animation3DState =
         else
           s <- { s with CurrentFrame = nextFrame }
 
-        if s.BlendTargetIndex >= 0 then
+        if
+          s.BlendTargetIndex >= 0
+          && s.BlendTargetIndex < s.Clips.KeyFrameCounts.Length
+        then
           let targetKeyFrameCount = s.Clips.KeyFrameCounts[s.BlendTargetIndex]
 
           let nextTargetFrame = s.BlendTargetFrame + framesToAdvance
@@ -362,7 +369,11 @@ module Animation3DState =
 
   /// <summary>Get the total duration of the current clip in seconds at the current speed.</summary>
   let inline duration(state: Animation3DState) =
-    if state.Clips.KeyFrameCounts.Length = 0 then
+    if
+      state.Clips.KeyFrameCounts.Length = 0
+      || state.CurrentClipIndex < 0
+      || state.CurrentClipIndex >= state.Clips.KeyFrameCounts.Length
+    then
       0.0f
     else
       let keyFrameCount = state.Clips.KeyFrameCounts[state.CurrentClipIndex]
@@ -370,7 +381,11 @@ module Animation3DState =
 
   /// <summary>Get the name of the current animation clip.</summary>
   let currentClipName(state: Animation3DState) : string =
-    if state.Clips.KeyFrameCounts.Length = 0 then
+    if
+      state.Clips.ClipNamesByIndex.Length = 0
+      || state.CurrentClipIndex < 0
+      || state.CurrentClipIndex >= state.Clips.ClipNamesByIndex.Length
+    then
       ""
     else
       state.Clips.ClipNamesByIndex[state.CurrentClipIndex]

@@ -193,8 +193,6 @@ type AdaptiveHeadless<'Frame>
     let map = subscriptions frameCtx
 
     if map.Version <> lastSubMapVersion then
-      lastSubMapVersion <- map.Version
-
       // Reads the current map content without forcing it (AMap.getValue,
       // not AMap.force): zero allocation on clean steps — the recompute
       // only runs when a dependency moved. The result is used and
@@ -226,6 +224,9 @@ type AdaptiveHeadless<'Frame>
           |> ValueOption.iter(fun d ->
             d.Dispose()
             attachedSubs.Remove id |> ignore)
+
+      // Update only after read and attach/detach succeed so a failed diff retries.
+      lastSubMapVersion <- map.Version
 
   /// <summary>Whether the runner has received an exit request.</summary>
   member _.ShouldQuit = if initialized then AVal.getValue exitCell else false
@@ -264,12 +265,13 @@ type AdaptiveHeadless<'Frame>
   /// </para>
   /// </remarks>
   member this.Step(elapsed: TimeSpan) : 'Frame =
+    let wasQuit = initialized && AVal.getValue exitCell
     let f = this.StepCore elapsed
 
-    // Observers: notify with the forced frame, after the step
-    // completes. Post-quit steps are no-ops (StepCore returned the cached
-    // frame early), so they do not notify.
-    if not this.ShouldQuit then
+    // Observers: notify with the forced frame, after the step completes,
+    // including the quitting frame. Subsequent post-quit steps are no-ops
+    // (StepCore returned the cached frame early), so they do not notify.
+    if not wasQuit then
       for i = 0 to observers.Count - 1 do
         observers[i].OnNext(gameContext, frame, gameTime)
 
@@ -380,12 +382,16 @@ type AdaptiveHeadless<'Frame>
   /// will produce simulation corruption.
   /// </remarks>
   member this.StepN(count: int, elapsed: TimeSpan) : 'Frame =
-    let mutable last = frame
+    if count <= 0 then
+      ensureInitialized()
+      frame
+    else
+      let mutable last = frame
 
-    for _ = 1 to count do
-      last <- this.Step elapsed
+      for _ = 1 to count do
+        last <- this.Step elapsed
 
-    last
+      last
 
   /// <summary>Advance until a predicate on the forced frame returns true.</summary>
   /// <param name="predicate">Condition to check after each frame.</param>
@@ -608,11 +614,18 @@ type AdaptiveHeadless<'Frame>
                 )
 
               member _.DisposeAsync() =
-                Interlocked.Exchange(&runAsyncActive, 0) |> ignore
-                linkedCts.Cancel()
-                signal.Release() |> ignore
-                linkedCts.Dispose()
-                ValueTask()
+                ValueTask(
+                  task {
+                    linkedCts.Cancel()
+                    signal.Release() |> ignore
+
+                    if Thread.CurrentThread <> gameThread then
+                      do! Task.Run(fun () -> gameThread.Join())
+
+                    Interlocked.Exchange(&runAsyncActive, 0) |> ignore
+                    linkedCts.Dispose()
+                  }
+                )
           }
     }
 

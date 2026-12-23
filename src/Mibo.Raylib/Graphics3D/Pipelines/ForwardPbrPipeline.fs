@@ -498,11 +498,14 @@ type internal PaletteTexturePool() =
     arr
 
   member _.ReleaseAll() =
+    let maxIdle = 2
+
     for tex in inUse do
       let key = struct (tex.Width, tex.Height)
 
       match Dictionary.tryGetValue key pool with
-      | ValueSome queue -> queue.Enqueue tex
+      | ValueSome queue when queue.Count < maxIdle -> queue.Enqueue tex
+      | ValueSome _ -> Raylib.UnloadTexture tex
       | ValueNone ->
         let queue = Queue<Texture2D>()
         queue.Enqueue tex
@@ -1577,11 +1580,14 @@ module internal PipelineFunctions =
     // A boneless command (boneCount = 0 — only possible from a manually
     // constructed DrawSkinnedMeshInstanced) no-ops: pinning the empty palette
     // slice and acquiring a zero-width palette texture would both throw.
-    if boneCount > 0 then
+    if boneCount > 0 && not(isNull transforms) && not(isNull palettes) then
+      let safeCount =
+        min instanceCount (min transforms.Length (palettes.Length / boneCount))
+
       let mutable start = 0
 
-      while start < instanceCount do
-        let chunkCount = min maxPaletteTextureRows (instanceCount - start)
+      while start < safeCount do
+        let chunkCount = min maxPaletteTextureRows (safeCount - start)
 
         let tex =
           match pool.TryGetUploaded(palettes, start, chunkCount) with
@@ -1608,7 +1614,7 @@ module internal PipelineFunctions =
         // per frame into pooled arrays — both passes share the memo (same command
         // arrays), so the second pass no longer re-copies every chunk.
         let chunkTransforms =
-          if chunkCount = instanceCount then
+          if chunkCount = safeCount then
             transforms
           else
             match pool.TryGetTransformSlice(transforms, start, chunkCount) with
@@ -1876,7 +1882,16 @@ module internal PipelineFunctions =
       variant.HasLastMaterial <- true
 
     let mat = getOrCreate(&variant, shader, &material, &key)
-    Raylib.DrawMeshInstanced(mesh, mat, transforms, instanceCount)
+
+    let safeCount =
+      if isNull transforms then
+        0
+      else
+        min instanceCount transforms.Length
+
+    if safeCount > 0 then
+      Raylib.DrawMeshInstanced(mesh, mat, transforms, safeCount)
+
     Raylib.EndShaderMode()
 
   /// Handle skinned + instanced mesh draw: shader switch, lights, material,
@@ -2311,12 +2326,19 @@ module internal PipelineFunctions =
 
         match draw.Palettes with
         | ValueNone ->
-          Raylib.DrawMeshInstanced(
-            draw.Mesh,
-            resources.InstancedMaterial,
-            draw.Transforms,
-            draw.InstanceCount
-          )
+          let safeCount =
+            if isNull draw.Transforms then
+              0
+            else
+              min draw.InstanceCount draw.Transforms.Length
+
+          if safeCount > 0 then
+            Raylib.DrawMeshInstanced(
+              draw.Mesh,
+              resources.InstancedMaterial,
+              draw.Transforms,
+              safeCount
+            )
         | ValueSome _ -> ()
 
       Raylib.EndShaderMode()
@@ -3237,12 +3259,19 @@ type ForwardPipelineBase
         upload Matrix4x4.Identity material ValueNone
         populateMaps material
 
-        Raylib.DrawMeshInstanced(
-          mesh,
-          userEffectMaterial,
-          transforms,
-          instanceCount
-        )
+        let safeCount =
+          if isNull transforms then
+            0
+          else
+            min instanceCount transforms.Length
+
+        if safeCount > 0 then
+          Raylib.DrawMeshInstanced(
+            mesh,
+            userEffectMaterial,
+            transforms,
+            safeCount
+          )
       else
         // No opt-in — fall back to the PBR instanced path (see remarks).
         Raylib.EndShaderMode()

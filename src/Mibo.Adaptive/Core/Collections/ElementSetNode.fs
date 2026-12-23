@@ -57,24 +57,31 @@ type ElementSetNode<'T, 'U when 'T: equality and 'U: equality>
       let snapshot = HashSet<'T>(source.GetValue())
       this.Register()
 
-      for item in snapshot do
-        let aval = mapping item
-        // Version read BEFORE the force: a mid-force write leaves the
-        // stored version stale, so the next scan re-forces.
-        let preV = aval.Version
-        let newV = aval.GetValue()
-        let entry = ElementEntry(aval, preV, newV)
+      try
+        for item in snapshot do
+          let aval = mapping item
+          // Version read BEFORE the force: a mid-force write leaves the
+          // stored version stale, so the next scan re-forces.
+          let preV = aval.Version
+          let newV = aval.GetValue()
+          let entry = ElementEntry(aval, preV, newV)
 
-        match newV with
-        | ValueSome u ->
-          let struct (s2, _) = Collections.refAdd state.Set u
-          state.Set <- s2
-        | ValueNone -> ()
+          match newV with
+          | ValueSome u ->
+            let struct (s2, _) = Collections.refAdd state.Set u
+            state.Set <- s2
+          | ValueNone -> ()
 
-        cache[item] <- entry
+          cache[item] <- entry
 
-      state.DepVersions[0] <- Collections.committedVersion source
-      initialized <- true
+        state.DepVersions[0] <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        state.Set <- RefCountedSet.Create()
+        cache.Clear()
+        state.Journal.Clear()
+        reraise()
 
   /// Apply the source journal with cache maintenance: removed elements drop
   /// their cache entry (unregistered) and their contribution; added elements

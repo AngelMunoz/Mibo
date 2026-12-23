@@ -113,9 +113,18 @@ type FilterMapListNode<'T, 'U>
       // The flag is set last: an exception leaves the node uninitialized.
       let snapshot = ResizeArray<'T>(source.GetValue())
       this.Register()
-      this.Load(snapshot)
-      depVersion <- Collections.committedVersion source
-      initialized <- true
+
+      try
+        this.Load(snapshot)
+        depVersion <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+        output.Clear()
+        inputPositions.Clear()
+        journal.Clear()
+        inputCount <- 0
+        reraise()
 
   member private this.Drain() =
     if not journal.IsEmpty then
@@ -1236,12 +1245,23 @@ type MapUseListNode<'T, 'W when 'W: equality and 'W :> IDisposable>
       let snapshot = ResizeArray<'T>(source.GetValue())
       this.Register()
 
-      for i in 0 .. snapshot.Count - 1 do
-        output.Add(mapping i snapshot[i])
+      try
+        for i in 0 .. snapshot.Count - 1 do
+          output.Add(mapping i snapshot[i])
 
-      inputCount <- snapshot.Count
-      depVersion <- Collections.committedVersion source
-      initialized <- true
+        inputCount <- snapshot.Count
+        depVersion <- Collections.committedVersion source
+        initialized <- true
+      with _ ->
+        this.Unregister()
+
+        for i in 0 .. output.Count - 1 do
+          output[i].Dispose()
+
+        output.Clear()
+        journal.Clear()
+        inputCount <- 0
+        reraise()
 
   member private this.Drain() =
     if not journal.IsEmpty then
