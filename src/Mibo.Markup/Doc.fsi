@@ -135,16 +135,16 @@ module Doc =
   /// Fails when a node states any property name more than once. The
   /// cascade kept the last value and the scalar readers kept the first,
   /// so a repeat says nothing about which one the author meant.
-  val noRepeatedProps: src: string * n: Node -> Result<unit, string>
+  val noRepeatedProps: src: string * n: Node -> Result<unit, MarkupError>
 
   /// Reads one whole-number scalar by name first (the XML channel),
   /// then by positional index (the KDL channel).
   val wantInt:
-    src: string * n: Node * name: string * i: int -> Result<int, string>
+    src: string * n: Node * name: string * i: int -> Result<int, MarkupError>
 
   /// Reads one word scalar by name first, then by positional index.
   val wantWord:
-    src: string * n: Node * name: string * i: int -> Result<string, string>
+    src: string * n: Node * name: string * i: int -> Result<string, MarkupError>
 
   /// Reads one align word — `start`, `center`, `end`, `stretch` — into
   /// its `Align`; anything else is `ValueNone`.
@@ -178,13 +178,13 @@ module Doc =
   /// `hplace=`, `seed=`, ...) on top of a style. A value of the wrong
   /// shape or an unknown property name is a positioned error.
   val applyProp:
-    src: string * n: Node * s: Style * p: Prop -> Result<Style, string>
+    src: string * n: Node * s: Style * p: Prop -> Result<Style, MarkupError>
 
   /// Merges a node's inline properties over a base style, in document
   /// order; the first bad property fails with its position. A name
   /// stated twice fails before any of them applies.
   val styleOfProps:
-    src: string * n: Node * baseStyle: Style -> Result<Style, string>
+    src: string * n: Node * baseStyle: Style -> Result<Style, MarkupError>
 
   /// The three list properties a container states for its own children.
   /// They are the container's own channel: they never cascade, and a
@@ -196,14 +196,15 @@ module Doc =
   /// the children. `Track.Percent` has no token: it carries a fraction
   /// of the container, and no document needs one yet.
   val tracksOf:
-    src: string * n: Node * name: string -> Result<Track array voption, string>
+    src: string * n: Node * name: string ->
+      Result<Track array voption, MarkupError>
 
   /// Resolves one area template — `areas="road woods; road lake"` — into
   /// its rows of names. Rows split on `;`, names on spaces and tabs. A
   /// row with no name is an authoring slip, not an empty row: it would
   /// shift every row below it in the template.
   val areasOf:
-    src: string * n: Node -> Result<string array array voption, string>
+    src: string * n: Node -> Result<string array array voption, MarkupError>
 
   /// Whether the node kind is a paint statement (`fill`, `fillRect`,
   /// `set`, `border`, `rect`, `generate`). Everything else in a body is
@@ -220,7 +221,7 @@ module Doc =
   /// (`rect edge=stone`), a positional argument fills the next slot in
   /// order. Leftovers of either kind are errors.
   val resolveOp:
-    surface: Surface<'T> * src: string * n: Node -> Result<Op<'T>, string>
+    surface: Surface<'T> * src: string * n: Node -> Result<Op<'T>, MarkupError>
 
   /// Runs one statement's paint into `box`.
   val interpret:
@@ -261,14 +262,14 @@ module Doc =
   /// looping until memory stops. Returns an array; every consumer
   /// iterates.
   val expandNodes:
-    src: string * nodes: ImmutableArray<Node> -> Result<Node array, string>
+    src: string * nodes: ImmutableArray<Node> -> Result<Node array, MarkupError>
 
   /// Collects `element name { ... }` templates from the whole tree. The
   /// definition's `w=`/`h=` state its extent; other properties are
   /// errors. The body resolves like any statement list.
   val collectTemplates:
     surface: Surface<'T> * src: string * roots: ImmutableArray<Node> ->
-      Result<Dictionary<string, ElementDecl<'T>>, string>
+      Result<Dictionary<string, ElementDecl<'T>>, MarkupError>
 
   /// Collects `style name ...` rules — the name by word argument (KDL)
   /// or by the `name` property (XML). Later rules win per property; a
@@ -280,13 +281,13 @@ module Doc =
   /// name as a word argument and never carries the property.
   val collectStyles:
     src: string * roots: ImmutableArray<Node> ->
-      Result<Dictionary<string, Style>, string>
+      Result<Dictionary<string, Style>, MarkupError>
 
   /// Reads a layer container's single name: a word argument in KDL
   /// (`layer ground { ... }`), the `name` property in XML
   /// (`<layer name="ground">`). A layer carries nothing else, so any
   /// other argument or property fails with its position.
-  val layerNameOf: src: string * n: Node -> Result<string, string>
+  val layerNameOf: src: string * n: Node -> Result<string, MarkupError>
 
   /// Resolves one container node into an `Item`: expands repeats,
   /// cascades the style (rule sheet, then inline props), splits the
@@ -303,7 +304,7 @@ module Doc =
     styles: Dictionary<string, Style> *
     name: string *
     n: Node ->
-      Result<Item<'T>, string>
+      Result<Item<'T>, MarkupError>
 
   /// Locates the document's map container. Its dimensions ride
   /// positional args (`map 36 20`) or the `w=`/`h=` properties
@@ -315,12 +316,12 @@ module Doc =
   /// across and 20 down instead of failing on a mixed document. A
   /// doubled dimension, leftover args, and zero or negative dimensions
   /// fail with a position.
-  val dimsOf: src: string * n: Node -> Result<CellSize, string>
+  val dimsOf: src: string * n: Node -> Result<CellSize, MarkupError>
   /// Game-declared element bodies never pass through statement
   /// resolution, so their kernel references and their area words get
   /// checked here: a typo, or a spanning word that an area statement
   /// cannot place, must fail the build rather than vanish at render.
-  val validateSurface: surface: Surface<'T> -> Result<unit, string>
+  val validateSurface: surface: Surface<'T> -> Result<unit, MarkupError>
 
   /// Templates expand, words resolve, style merges. Errors carry line
   /// and column when the front-end tracks positions (`Markup.where`
@@ -344,4 +345,4 @@ module Doc =
     surface: Surface<'T> ->
     src: string ->
     roots: ImmutableArray<Node> ->
-      Result<Item<'T> array, string>
+      Result<Item<'T> array, MarkupError>

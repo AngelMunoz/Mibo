@@ -31,4 +31,4 @@ module Kdl =
   /// messages carry the reader's line and column; node positions feed
   /// `Markup.where`, so resolution errors point at the authoring line.
   /// An empty document parses to zero roots.
-  val parse: src: string -> Result<ImmutableArray<Node>, string>
+  val parse: src: string -> Result<ImmutableArray<Node>, MarkupError>

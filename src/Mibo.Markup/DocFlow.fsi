@@ -72,12 +72,12 @@ module DocFlow =
   /// `buildLayersXml` takes the same document in XML.
   val buildLayers:
     surface: Doc.Surface<'T> * src: string ->
-      Result<BuiltLayer<'T> array, string>
+      Result<BuiltLayer<'T> array, MarkupError>
 
   /// `buildLayers` with the XML front-end.
   val buildLayersXml:
     surface: Doc.Surface<'T> * src: string ->
-      Result<BuiltLayer<'T> array, string>
+      Result<BuiltLayer<'T> array, MarkupError>
 
   /// Parses (KDL or XML — the same document in either syntax builds the
   /// same grid, pinned by test), resolves, and lays the document out
@@ -104,9 +104,11 @@ module DocFlow =
   /// large document with very many elements pays for each one: build-time
   /// memory, released with the build — memory `build` never spends.
   val build:
-    surface: Doc.Surface<'T> * src: string -> Result<CellGrid2D<'T>, string>
+    surface: Doc.Surface<'T> * src: string ->
+      Result<CellGrid2D<'T>, MarkupError>
 
   /// `build` with the XML front-end: attributes carry the scalars, so
   /// the document reads the way XML means it.
   val buildXml:
-    surface: Doc.Surface<'T> * src: string -> Result<CellGrid2D<'T>, string>
+    surface: Doc.Surface<'T> * src: string ->
+      Result<CellGrid2D<'T>, MarkupError>

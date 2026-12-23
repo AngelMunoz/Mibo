@@ -9,8 +9,11 @@
 
 ### Fixed
 
-- `CVal.UpdateTo`, `CSet.updateTo`, `CMap.updateTo`, and `CList.updateTo` now compare against pending writes inside a transaction, so reverting changes in the same transaction commits the final value.
-- `CMap.remove` after `CMap.addOrUpdate` (and `CMap.postRemove` after `CMap.postAddOrUpdate`) on an existing key in the same batch now removes the key instead of keeping the pre-batch entry.
+- **Mibo.Adaptive:** `CVal.UpdateTo`, `CSet.updateTo`, `CMap.updateTo`, and `CList.updateTo` compare against pending writes inside a transaction, so reverting changes in the same transaction commits the final value.
+- **Mibo.Adaptive:** `CMap.remove` after `CMap.addOrUpdate` (and `CMap.postRemove` after `CMap.postAddOrUpdate`) on an existing key in the same batch removes the key instead of keeping the pre-batch entry.
+- **Mibo.Adaptive:** `AList.GetSlice` handles open-ended slices (`xs.[0..]`, `xs.[..]`) without 32-bit integer overflow.
+- **Mibo.Adaptive:** `TransactionBuffer.Commit` preserves the original exception stack trace when rethrowing.
+- **Mibo.Adaptive:** collection nodes unregister their sinks and clear partial state if initialization throws.
 
 ## [1.0.1] - 2026-08-21
 

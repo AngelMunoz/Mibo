@@ -43,7 +43,7 @@ The shader language depends on your backend: this is the main place the two back
 | | raylib | MonoGame |
 |---|---|---|
 | Language | GLSL (`#version 330`) | HLSL (`.fx`, compiled to `.xnb`) |
-| Loading | `Raylib.LoadShader` / `LoadShaderFromMemory` (GLSL strings/files) | The content pipeline: add the `.fx` to your `.mgcb`, then `assets.Effect(name)` |
+| Loading | `Raylib.LoadShader` / `LoadShaderFromMemory` (GLSL strings/files) | The content pipeline: add the `.fx` in `Content/Builder/Builder.fs`, then `assets.Effect(name)` |
 | Content pipeline | None: plain `.fs`/`.vs` files or strings | The MonoGame content pipeline compiles `.fx` → `.xnb` for DX11 and OpenGL |
 | Params | `Raylib.SetShaderValue` / `SetShaderValueMatrix` | Set parameters on the `Effect` object directly (`effect.Parameters.[name].SetValue(...)`) |
 
@@ -82,14 +82,7 @@ void main() {
 let myShader = Raylib.LoadShaderFromMemory(null, fragCode)
 ```
 
-**MonoGame**: author an HLSL `.fx` and build it through the **content pipeline** (the same pipeline that compiles your models/textures). Add the `.fx` to your `.mgcb` with the `EffectImporter` / `EffectProcessor`, which compiles it to a `.xnb` for both DirectX 11 and OpenGL, then load it like any other content asset:
-
-```
-#begin Toon.fx
-/importer:EffectImporter
-/processor:EffectProcessor
-/build:Toon.fx;Toon
-```
+**MonoGame**: author an HLSL `.fx` and build it through the **F# Content Builder project** (the same pipeline that compiles your models and textures). Add a `content.Include("Toon.fx")` entry in `Content/Builder/Builder.fs`, which compiles it to a `.xnb` for each backend target, then load it like any other content asset:
 
 ```fsharp
 open Microsoft.Xna.Framework.Graphics
@@ -98,7 +91,7 @@ open Microsoft.Xna.Framework.Graphics
 let toonEffect = assets.Effect("Toon")
 ```
 
-> Effects are content: author `.fx`, add them to the `.mgcb`, and load via
+> Effects are content: author `.fx`, include it in `Content/Builder/Builder.fs`, and load via
 > `assets.Effect`. The framework's `ShaderLoader.loadEffect` is an internal path
 > for the built-in shaders it embeds as resources: your game effects go through
 > the content pipeline.

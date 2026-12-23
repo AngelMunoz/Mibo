@@ -146,7 +146,7 @@ read `ctx.GraphicsDevice.Viewport`; that is no longer how you get the size.)
 |---------|--------|----------|
 | Host | `RaylibGame<_,_>` | `MiboGame<_,_>` (with a `MonoGameProgram` wrapper) |
 | Input mapper | `RaylibProgram.withInputMapper` | `MonoGameProgram.withInputMapper` |
-| Content pipeline | none: load raw files | `.mgcb` → `.xnb` content pipeline |
+| Content pipeline | none: load raw files | F# Content Builder (`Content/Builder/Builder.fs`) → `.xnb` |
 | Custom shaders | GLSL | HLSL (`.fx` compiled to `.mgfx`) |
 | Texture filtering | property of the texture: `Texture.filter TextureFilter.Point` | property of the draw: `.setSamplerState(SamplerState.PointClamp)` |
 | Default font | `Raylib.GetFontDefault()` | none: load `assets.Font "..."` |

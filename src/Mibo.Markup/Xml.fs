@@ -43,7 +43,7 @@ module Xml =
        | true, v when Double.IsFinite v -> Arg.Decimal v
        | _ -> Arg.Word t)
 
-  exception private MarkupXmlError of string
+  exception private MarkupXmlError of MarkupFailure
 
   let rec private convert(el: XElement) : Node =
     // text is not markup: a non-whitespace text node (or CDATA, which
@@ -53,8 +53,9 @@ module Xml =
       match node with
       | :? XText as t when not(String.IsNullOrWhiteSpace t.Value) ->
         raise(
-          MarkupXmlError
-            $"<{el.Name.LocalName}> contains text that is not markup: '{t.Value.Trim()}'"
+          MarkupXmlError(
+            MarkupFailure.TextNotMarkup(el.Name.LocalName, t.Value.Trim())
+          )
         )
       | _ -> ()
 
@@ -87,21 +88,21 @@ module Xml =
   /// Parses one XML markup document into its root nodes (one root
   /// element; `map` is the usual one). Parse failures carry the
   /// parser's line and position.
-  let parse(src: string) : Result<ImmutableArray<Node>, string> =
+  let parse(src: string) : Result<ImmutableArray<Node>, MarkupError> =
     if String.IsNullOrWhiteSpace src then
-      Error "the document has no root element"
+      Error(MarkupError.ofFailure MarkupFailure.EmptyDocument)
     else
       try
         let root = XDocument.Parse(src, LoadOptions.None).Root
 
         if obj.ReferenceEquals(root, null) then
-          Error "the document has no root element"
+          Error(MarkupError.ofFailure MarkupFailure.EmptyDocument)
         else
           Ok(ImmutableArray.Create(convert root))
       with
       | :? System.Xml.XmlException as e ->
         // the BCL parser's message already embeds its line and position
-        Error e.Message
-      | MarkupXmlError msg ->
+        Error(MarkupError.ofFailure(MarkupFailure.XmlParse e.Message))
+      | MarkupXmlError failure ->
         // the text-not-markup failure carries the element and the text
-        Error msg
+        Error(MarkupError.ofFailure failure)

@@ -681,10 +681,10 @@ module DocFlow =
   /// document holds no map node or more than one root item; they are
   /// tripwires against a resolver regression, not failure modes.
   let private resolvedDoc
-    (parse: string -> Result<ImmutableArray<Node>, string>)
+    (parse: string -> Result<ImmutableArray<Node>, MarkupError>)
     (surface: Doc.Surface<'T>)
     (src: string)
-    : Result<struct (Doc.Item<'T> * CellSize), string> =
+    : Result<struct (Doc.Item<'T> * CellSize), MarkupError> =
     parse src
     |> Result.bind(fun roots ->
       Doc.resolve surface src roots
@@ -692,21 +692,20 @@ module DocFlow =
         Doc.findMapNode roots
         |> ValueOption.map(fun node ->
           Doc.dimsOf(src, node) |> Result.map(fun dims -> items, dims))
-        |> ValueOption.defaultValue(
-          Error "unreachable: resolve guarantees a map node"
-        )))
+        |> ValueOption.defaultWith(fun () ->
+          failwith "unreachable: resolve guarantees a map node")))
     |> Result.bind(fun (items, dims) ->
       match items with
       | [| root |] -> Ok struct (root, dims)
       | many ->
-        Error
+        failwith
           $"unreachable: resolve returns exactly one root item (got {many.Length})")
 
   let private buildLayersFrom
-    (parse: string -> Result<ImmutableArray<Node>, string>)
+    (parse: string -> Result<ImmutableArray<Node>, MarkupError>)
     (surface: Doc.Surface<'T>)
     (src: string)
-    : Result<BuiltLayer<'T>[], string> =
+    : Result<BuiltLayer<'T>[], MarkupError> =
     try
       resolvedDoc parse surface src
       |> Result.bind(fun struct (root, dims) ->
@@ -726,7 +725,7 @@ module DocFlow =
         // rule fails the whole build with its own name in front of the reason.
         let spanOf = spanProjection surface
         let built = Array.zeroCreate painted.Length
-        let mutable failure = ValueNone
+        let mutable failure: MarkupError voption = ValueNone
         let mutable i = 0
 
         while failure.IsNone && i < painted.Length do
@@ -734,7 +733,13 @@ module DocFlow =
           let struct (grid, landmarks) = painted[i]
 
           (match Occupancy.scan spanOf grid with
-           | Error reason -> failure <- ValueSome $"layer '{name}': {reason}"
+           | Error reason ->
+             failure <-
+               ValueSome(
+                 MarkupError.ofFailure(
+                   MarkupFailure.LayerOccupancy(name, reason)
+                 )
+               )
            | Ok occupancy ->
              built[i] <- {
                Name = name
@@ -749,7 +754,7 @@ module DocFlow =
         | ValueSome reason -> Error reason
         | ValueNone -> Ok built)
     with e ->
-      Error e.Message
+      Error(MarkupError.ofFailure(MarkupFailure.LayoutFailed e.Message))
 
   /// Parses, resolves, emits, and paints every layer of the document: one
   /// grid per layer, in layer order, each built the way `build` builds
@@ -760,20 +765,20 @@ module DocFlow =
   /// `buildLayersXml` takes the same document in XML.
   let buildLayers
     (surface: Doc.Surface<'T>, src: string)
-    : Result<BuiltLayer<'T>[], string> =
+    : Result<BuiltLayer<'T>[], MarkupError> =
     buildLayersFrom Kdl.parse surface src
 
   /// `buildLayers` with the XML front-end.
   let buildLayersXml
     (surface: Doc.Surface<'T>, src: string)
-    : Result<BuiltLayer<'T>[], string> =
+    : Result<BuiltLayer<'T>[], MarkupError> =
     buildLayersFrom Xml.parse surface src
 
   let private buildFrom
-    (parse: string -> Result<ImmutableArray<Node>, string>)
+    (parse: string -> Result<ImmutableArray<Node>, MarkupError>)
     (surface: Doc.Surface<'T>)
     (src: string)
-    : Result<CellGrid2D<'T>, string> =
+    : Result<CellGrid2D<'T>, MarkupError> =
     try
       resolvedDoc parse surface src
       |> Result.bind(fun struct (root, dims) ->
@@ -812,22 +817,23 @@ module DocFlow =
             y <- y + 1
 
           if spanned then
-            Error
-              "the document places a spanning word, so the map needs its occupancy: DocFlow.buildLayers builds it"
+            Error(
+              MarkupError.ofFailure MarkupFailure.SpanningWordInSingleBuild
+            )
           else
             Ok grid
         | layers ->
           // a multi-layer document is one grid per layer, and a single
           // grid would silently paint only the first: the caller picks
-          let names =
-            layers
-            |> Array.map(fun struct (name, _) -> $"'{name}'")
-            |> String.concat ", "
+          let names = layers |> Array.map(fun struct (name, _) -> name)
 
-          Error
-            $"the document holds {layers.Length} layers ({names}); DocFlow.buildLayers builds every layer")
+          Error(
+            MarkupError.ofFailure(
+              MarkupFailure.MultipleLayersForSingleBuild names
+            )
+          ))
     with e ->
-      Error e.Message
+      Error(MarkupError.ofFailure(MarkupFailure.LayoutFailed e.Message))
 
   /// Parses (KDL or XML — the same document in either syntax builds the
   /// same grid, pinned by test), resolves, and lays the document out
@@ -855,12 +861,12 @@ module DocFlow =
   /// memory, released with the build — memory `build` never spends.
   let build
     (surface: Doc.Surface<'T>, src: string)
-    : Result<CellGrid2D<'T>, string> =
+    : Result<CellGrid2D<'T>, MarkupError> =
     buildFrom Kdl.parse surface src
 
   /// `build` with the XML front-end: attributes carry the scalars, so
   /// the document reads the way XML means it.
   let buildXml
     (surface: Doc.Surface<'T>, src: string)
-    : Result<CellGrid2D<'T>, string> =
+    : Result<CellGrid2D<'T>, MarkupError> =
     buildFrom Xml.parse surface src

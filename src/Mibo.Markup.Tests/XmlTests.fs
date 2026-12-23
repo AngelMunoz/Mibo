@@ -89,7 +89,7 @@ let xmlTests =
 
         Expect.hasLength plot.Children 3 "the scattered elements are children"
 
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "attribute values type int, then finite float, then word"
     <| fun _ ->
@@ -115,32 +115,48 @@ let xmlTests =
           ]
           "int, decimal, word, negative int, non-finite stays a word"
 
-      | Error e -> failtest $"parse failed: {e}"
+      | Error e -> failtest $"parse failed: {MarkupError.format e}"
 
     testCase "text content is not markup and fails the parse"
     <| fun _ ->
       match Xml.parse """<map w="4" h="4"><plot>oops</plot></map>""" with
       | Ok _ -> failtest "text inside an element must not be dropped"
       | Error e ->
-        Expect.stringContains e "not markup" "the error says what is wrong"
-        Expect.stringContains e "plot" "the error names the element"
+        Expect.equal
+          e.Failure
+          (MarkupFailure.TextNotMarkup("plot", "oops"))
+          "reports TextNotMarkup with element and text"
+
+        let text = MarkupError.format e
+        Expect.stringContains text "not markup" "the error says what is wrong"
+        Expect.stringContains text "plot" "the error names the element"
 
       // whitespace between elements stays legal
       match Xml.parse "<map w=\"4\" h=\"4\">\n  <plot />\n</map>" with
       | Ok roots -> Expect.hasLength roots[0].Children 1 "whitespace stays free"
-      | Error e -> failtest $"whitespace must parse: {e}"
+      | Error e -> failtest $"whitespace must parse: {MarkupError.format e}"
 
     testCase "parse failures carry the parser's line and position"
     <| fun _ ->
       match Xml.parse "<map>\n  <broken>\n</map>" with
       | Ok _ -> failtest "malformed XML must not parse"
       | Error e ->
-        Expect.stringContains e "line 2" "the error names the line"
-        Expect.stringContains e "broken" "the error names the element"
+        let text = MarkupError.format e
+        Expect.stringContains text "line 2" "the error names the line"
+        Expect.stringContains text "broken" "the error names the element"
 
     testCase "an empty document has no root"
     <| fun _ ->
       match Xml.parse "" with
       | Ok _ -> failtest "empty input must not parse"
-      | Error e -> Expect.stringContains e "no root element" "a stable message"
+      | Error e ->
+        Expect.equal
+          e.Failure
+          MarkupFailure.EmptyDocument
+          "reports EmptyDocument"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "no root element"
+          "a stable message"
   ]

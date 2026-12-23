@@ -58,7 +58,7 @@ let private surface: Doc.Surface<int> =
     Doc.WithSpan = ValueNone
   }
 
-let private build(src: string) : Result<CellGrid2D<int>, string> =
+let private build(src: string) : Result<CellGrid2D<int>, MarkupError> =
   DocFlow.build(surface, src)
 
 /// A hand-laid grid: raw `Layout` ops over a plain grid.
@@ -385,8 +385,9 @@ let goldenTests =
       match DocFlow.build(surface, doc) with
       | Ok _ -> failtest "a child wider than the tracks must fail the build"
       | Error e ->
-        Expect.stringContains e "'wide4'" "names the child"
-        Expect.stringContains e "cannot hold" "says the tracks are too small"
+        let text = MarkupError.format e
+        Expect.stringContains text "'wide4'" "names the child"
+        Expect.stringContains text "cannot hold" "says the tracks are too small"
   ]
 
 [<Tests>]
@@ -450,14 +451,22 @@ let failureTests =
       match build "map 8 6 {\n  unknown x=1 y=1\n}" with
       | Ok _ -> failtest "an unknown element must fail"
       | Error e ->
-        Expect.stringContains e "unknown element 'unknown'" "names the element"
-        Expect.stringContains e "2:" "carries the line"
+        Expect.stringContains
+          (MarkupError.format e)
+          "unknown element 'unknown'"
+          "names the element"
+
+        Expect.stringContains (MarkupError.format e) "2:" "carries the line"
 
     testCase "parse failures fail visibly"
     <| fun _ ->
       match build "map {" with
       | Ok _ -> failtest "malformed input must not build"
-      | Error e -> Expect.isGreaterThan e.Length 0 "the error carries a message"
+      | Error e ->
+        Expect.isGreaterThan
+          (MarkupError.format e).Length
+          0
+          "the error carries a message"
 
     testCase "a document without a map reports what the resolver found"
     <| fun _ ->
@@ -465,7 +474,11 @@ let failureTests =
       // document the resolver rejects never reaches a tripwire arm
       match build "element hedge { fill grass }\n" with
       | Ok _ -> failtest "a document with no map must not build"
-      | Error e -> Expect.stringContains e "needs a map node" "names the gap"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "needs a map node"
+          "names the gap"
 
     testCase "a zero slot span fails the build"
     <| fun _ ->
@@ -480,7 +493,10 @@ let failureTests =
       with
       | Ok _ -> failtest "a zero span must not silently become a flow child"
       | Error e ->
-        Expect.stringContains e "spans of at least one" "a loud failure"
+        Expect.stringContains
+          (MarkupError.format e)
+          "spans of at least one"
+          "a loud failure"
 
     testCase "a negative col= fails the build"
     <| fun _ ->
@@ -494,7 +510,11 @@ let failureTests =
 """
       with
       | Ok _ -> failtest "a negative col must not clamp to zero"
-      | Error e -> Expect.stringContains e "non-negative" "a loud failure"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "non-negative"
+          "a loud failure"
 
     testCase "x= and y= inside a flow pack fail the build"
     <| fun _ ->
@@ -509,7 +529,10 @@ let failureTests =
       with
       | Ok _ -> failtest "exact placement must not vanish inside flow"
       | Error e ->
-        Expect.stringContains e "stack pack" "the error names the working pack"
+        Expect.stringContains
+          (MarkupError.format e)
+          "stack pack"
+          "the error names the working pack"
 
     testCase "a gap mismatch fails the build"
     <| fun _ ->
@@ -523,7 +546,11 @@ let failureTests =
 """
       with
       | Ok _ -> failtest "a gap mismatch must fail"
-      | Error e -> Expect.stringContains e "one gap" "names the restriction"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "one gap"
+          "names the restriction"
 
     testCase "an unknown area name fails the build"
     <| fun _ ->
@@ -538,9 +565,17 @@ let failureTests =
       with
       | Ok _ -> failtest "an unknown area must fail"
       | Error e ->
-        Expect.stringContains e "lake" "names the area"
-        Expect.stringContains e "declared areas" "names the area template"
-        Expect.stringContains e "'plot'" "names the container"
+        Expect.stringContains (MarkupError.format e) "lake" "names the area"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "declared areas"
+          "names the area template"
+
+        Expect.stringContains
+          (MarkupError.format e)
+          "'plot'"
+          "names the container"
 
     testCase "a slot past the declared tracks fails the build"
     <| fun _ ->
@@ -556,11 +591,14 @@ let failureTests =
       | Ok _ -> failtest "an out-of-grid slot must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "runs past the 2 declared cols"
           "names the tracks"
 
-        Expect.stringContains e "'plot'" "names the container"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'plot'"
+          "names the container"
 
     testCase "a col with a span past the declared tracks fails the build"
     <| fun _ ->
@@ -577,11 +615,14 @@ let failureTests =
       | Ok _ -> failtest "a span past the grid must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "runs past the 2 declared cols"
           "names the tracks"
 
-        Expect.stringContains e "'plot'" "names the container"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'plot'"
+          "names the container"
 
     testCase "an area child with a stated span fails the build"
     <| fun _ ->
@@ -598,11 +639,14 @@ let failureTests =
       | Ok _ -> failtest "an area child with a span must fail"
       | Error e ->
         Expect.stringContains
-          e
+          (MarkupError.format e)
           "colspan=/rowspan= needs col= or row="
           "names the clash"
 
-        Expect.stringContains e "'plot'" "names the container"
+        Expect.stringContains
+          (MarkupError.format e)
+          "'plot'"
+          "names the container"
 
     testCase "a span on a plain flow child fails the build"
     <| fun _ ->
@@ -616,7 +660,11 @@ let failureTests =
 """
       with
       | Ok _ -> failtest "a dropped span must fail"
-      | Error e -> Expect.stringContains e "colspan" "names the channel"
+      | Error e ->
+        Expect.stringContains
+          (MarkupError.format e)
+          "colspan"
+          "names the channel"
   ]
 
 [<Tests>]
@@ -739,7 +787,7 @@ let parityTests =
 /// pipeline binds rather than nests.
 let private buildWithLandmarks
   (src: string)
-  : Result<struct (CellGrid2D<int> * Landmarks), string> =
+  : Result<struct (CellGrid2D<int> * Landmarks), MarkupError> =
   Kdl.parse src
   |> Result.bind(fun roots ->
     Doc.resolve surface src roots
@@ -747,11 +795,14 @@ let private buildWithLandmarks
       Doc.findMapNode roots
       |> ValueOption.map(fun node ->
         Doc.dimsOf(src, node) |> Result.map(fun dims -> items, dims))
-      |> ValueOption.defaultValue(Error "the document holds no map node")))
+      |> ValueOption.defaultValue(
+        Error(MarkupError.ofFailure MarkupFailure.MissingMap)
+      )))
   |> Result.bind(fun (items, dims) ->
     match items with
     | [| root |] -> Ok struct (root, dims)
-    | many -> Error $"the document resolved to {many.Length} roots")
+    | many ->
+      Error(MarkupError.ofFailure(MarkupFailure.MultipleMaps many.Length)))
   |> Result.map(fun struct (root, dims) ->
     let grid = CellGrid2D.create dims.W dims.H (Vector2(1f, 1f)) Vector2.Zero
 
@@ -1125,14 +1176,14 @@ let layerBuildTests =
         | Ok _ -> failtest "a two-layer document must not build as one grid"
         | Error e -> e
 
-      let stated = reported twoLayerKdl
+      let stated = reported twoLayerKdl |> MarkupError.format
 
       Expect.stringContains stated "the document holds 2 layers" "counts them"
       Expect.stringContains stated "'ground', 'decor'" "names them"
       Expect.stringContains stated "DocFlow.buildLayers" "points at the plural"
 
       // the map's own body is layer 0, so the message names it first
-      let withMain = reported mainPlusLayerKdl
+      let withMain = reported mainPlusLayerKdl |> MarkupError.format
 
       Expect.stringContains withMain "'main', 'decor'" "names main first"
 
@@ -1286,9 +1337,17 @@ let spanTests =
       match DocFlow.buildLayers(spanSurface, doc) with
       | Ok _ -> failtest "two overlapping spans must fail the build"
       | Error e ->
-        Expect.stringContains e "layer 'ground'" "names the layer"
-        Expect.stringContains e "(0,0)" "names the first anchor"
-        Expect.stringContains e "(1,1)" "names the second anchor"
+        match e.Failure with
+        | MarkupFailure.LayerOccupancy("ground",
+                                       OccupancyError.Overlap({ X = 1; Y = 1 },
+                                                              { X = 0; Y = 0 })) ->
+          ()
+        | other -> failtestf "expected LayerOccupancy Overlap, got %A" other
+
+        let text = MarkupError.format e
+        Expect.stringContains text "layer 'ground'" "names the layer"
+        Expect.stringContains text "(0,0)" "names the first anchor"
+        Expect.stringContains text "(1,1)" "names the second anchor"
 
     testCase "a kernel-made span builds when nothing overlaps"
     <| fun _ ->
@@ -1329,8 +1388,14 @@ let spanTests =
       match DocFlow.build(spanSurface, doc) with
       | Ok _ -> failtest "a spanning document must not build as one grid"
       | Error e ->
-        Expect.stringContains e "spanning word" "names the cause"
-        Expect.stringContains e "DocFlow.buildLayers" "points at the plural"
+        Expect.equal
+          e.Failure
+          MarkupFailure.SpanningWordInSingleBuild
+          "reports SpanningWordInSingleBuild"
+
+        let text = MarkupError.format e
+        Expect.stringContains text "spanning word" "names the cause"
+        Expect.stringContains text "DocFlow.buildLayers" "points at the plural"
 
     testCase "a set inside a layer keeps its stated span"
     <| fun _ ->

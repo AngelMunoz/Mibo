@@ -49,7 +49,7 @@ mkProgram
 mkProgram
 |> MonoGameProgram.ofProgram
 |> MonoGameProgram.withBank [
-    Sound ("jump", Pipeline "audio/jump")        // MGCB asset
+    Sound ("jump", Pipeline "audio/jump")        // Content Builder asset (.xnb)
     Music ("overworld", File "music/overworld.ogg")
   ]
 ```
@@ -81,7 +81,7 @@ let mgProgram =
 
 | | raylib | MonoGame |
 |---|---|---|
-| Sound source | file path (relative to `withAssetsBasePath` when set) | `Pipeline name` (MGCB asset, no extension) or `File path` (loose **WAV**) |
+| Sound source | file path (relative to `withAssetsBasePath` when set) | `Pipeline name` (Content Builder `.xnb` asset, no extension) or `File path` (loose **WAV**) |
 | Music source | file path (same base-path rule) | `Pipeline name` or `File path` (loaded through `Song.FromUri`, platform decoders) |
 | Loop source | file path (same base-path rule; streams as `Music`) | `Pipeline name` or `File path` (loaded as `SoundEffect`; loose **WAV** only) |
 | Formats | WAV, OGG, MP3, FLAC, QOA | Pipeline: every format the pipeline imports. Loose: WAV for sound effects and loops; music depends on the platform decoder |

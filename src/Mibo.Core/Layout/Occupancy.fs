@@ -13,6 +13,39 @@ type InstanceSpan =
   /// same thing, so a computed span needs no special case.
   | One
 
+/// Typed failure returned by `Occupancy.scan` when a span cannot be placed on a grid.
+[<RequireQualifiedAccess>]
+type OccupancyError =
+  /// A square `Span` was placed on a hex grid.
+  | SpanRequiresSquare of at: CellPoint * span: InstanceSpan
+  /// A hex `Radius` was placed on a square grid.
+  | RadiusRequiresHex of at: CellPoint * span: InstanceSpan
+  /// A span covered fewer than one cell.
+  | EmptySpan of at: CellPoint * span: InstanceSpan
+  /// A span's bounding rectangle extended outside the grid.
+  | OutOfBounds of
+    at: CellPoint *
+    rect: CellRect *
+    gridWidth: int *
+    gridHeight: int
+  /// Two spans claimed the same cell.
+  | Overlap of at: CellPoint * other: CellPoint
+
+module OccupancyError =
+  /// Formats an `OccupancyError` as a human-readable diagnostic message.
+  let format(error: OccupancyError) : string =
+    match error with
+    | OccupancyError.SpanRequiresSquare(at, _) ->
+      $"Span spans need a square grid; ({at.X},{at.Y}) is hex"
+    | OccupancyError.RadiusRequiresHex(at, _) ->
+      $"Radius spans need a hex grid; ({at.X},{at.Y}) is square"
+    | OccupancyError.EmptySpan(at, _) ->
+      $"the span at ({at.X},{at.Y}) spans nothing"
+    | OccupancyError.OutOfBounds(at, _, _, _) ->
+      $"the span at ({at.X},{at.Y}) covers past the grid edge"
+    | OccupancyError.Overlap(at, other) ->
+      $"the span at ({at.X},{at.Y}) overlaps the span at ({other.X},{other.Y})"
+
 /// The occupancy a build derives from a painted grid: the cell of every drawn
 /// instance, the rectangle each one covers, and which instance owns each cell.
 /// A plain cell owns itself; a spanning cell owns its whole rectangle.
@@ -76,16 +109,15 @@ module Occupancy =
     (geometry: CellGeometry)
     (at: CellPoint)
     (span: InstanceSpan)
-    : Result<unit, string> =
+    : Result<unit, OccupancyError> =
     match span, geometry with
     | Span _, CellGeometry.Hex _ ->
-      Error $"Span spans need a square grid; ({at.X},{at.Y}) is hex"
+      Error(OccupancyError.SpanRequiresSquare(at, span))
     | Radius _, CellGeometry.Square ->
-      Error $"Radius spans need a hex grid; ({at.X},{at.Y}) is square"
+      Error(OccupancyError.RadiusRequiresHex(at, span))
     | Span(across, deep), _ when across < 1 || deep < 1 ->
-      Error $"the span at ({at.X},{at.Y}) spans nothing"
-    | Radius r, _ when r < 1 ->
-      Error $"the span at ({at.X},{at.Y}) spans nothing"
+      Error(OccupancyError.EmptySpan(at, span))
+    | Radius r, _ when r < 1 -> Error(OccupancyError.EmptySpan(at, span))
     | _ -> Ok()
 
   /// Walks the cells a span covers: the rectangle for `Span` and `One`, the
@@ -125,14 +157,14 @@ module Occupancy =
   let scan
     (spanOf: 'T -> InstanceSpan)
     (grid: CellGrid2D<'T>)
-    : Result<Occupancy, string> =
+    : Result<Occupancy, OccupancyError> =
     let width = grid.Width
     let height = grid.Height
     let owner = Array.zeroCreate(width * height)
     let cells = ResizeArray<CellPoint>()
     let rects = ResizeArray<CellRect>()
     let mutable claimed = 0
-    let mutable failure = ValueNone
+    let mutable failure: OccupancyError voption = ValueNone
 
     let claim (at: CellPoint) (rect: CellRect) (span: InstanceSpan) : unit =
       let index = cells.Count
@@ -153,10 +185,7 @@ module Occupancy =
               claimed <- claimed + 1
           | taken ->
             let other = cells.[taken - 1]
-
-            failure <-
-              ValueSome
-                $"the span at ({at.X},{at.Y}) overlaps the span at ({other.X},{other.Y})")
+            failure <- ValueSome(OccupancyError.Overlap(at, other)))
 
     let addSpan (x: int) (y: int) (span: InstanceSpan) : unit =
       let at = { X = x; Y = y }
@@ -172,7 +201,7 @@ module Occupancy =
             || rect.X + rect.W > width
             || rect.Y + rect.H > height
           then
-            Error $"the span at ({x},{y}) covers past the grid edge"
+            Error(OccupancyError.OutOfBounds(at, rect, width, height))
           else
             claim at rect span
             Ok())
